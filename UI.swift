@@ -72,21 +72,24 @@ struct Tile: View {
     let tint: Color
     let sub: String
     let icon: String
+    var offscreenPreview = false
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 5) {
-                Image(systemName: icon).font(.system(size: 11, weight: .semibold)).foregroundStyle(tint)
-                Text(label).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.secondary)
+                Image(systemName: icon).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(tint)
+                Text(label).font(.system(size: 11.5, weight: .medium)).foregroundStyle(muted)
             }
-            Text(pct(value, dec: true)).font(.system(size: 27, weight: .bold, design: .rounded))
+            Text(pct(value, dec: true)).font(.system(size: 28, weight: .bold, design: .rounded))
                 .foregroundStyle(.primary)
                 .monospacedDigit()
             Track(number: value, tint: tint)
             Text(sub).font(.system(size: 10.5, weight: .medium)).foregroundStyle(muted).lineLimit(1).minimumScaleFactor(0.8)
         }
-        .padding(.horizontal, 12).padding(.vertical, 11)
+        .padding(.horizontal, 14).padding(.vertical, 13)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassWell(cornerRadius: 15)
+        .appleLiquidGlass(
+            in: RoundedRectangle(cornerRadius: 22, style: .continuous), interactive: false,
+            offscreenPreview: offscreenPreview)
     }
 }
 struct LimitLine: View {
@@ -352,12 +355,14 @@ struct Viewer: View {
     }
     func icon(_ symbol: String, _ title: String, _ tint: Color? = nil, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 11.5, weight: .semibold))
-                .frame(width: 24, height: 24)
-                .glassWell(in: Circle())
+            Image(systemName: symbol).font(.system(size: 12, weight: .semibold))
+                .frame(width: 30, height: 30)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain).foregroundStyle(tint ?? .primary.opacity(0.82)).help(title).accessibilityLabel(title)
+        .buttonStyle(.plain)
+        .foregroundStyle(tint ?? .primary.opacity(0.86))
+        .appleLiquidGlass(in: Circle(), interactive: true, offscreenPreview: offscreenPreview)
+        .help(title).accessibilityLabel(title)
     }
     var grip: some View {
         Button(action: model.changeLength) {
@@ -369,13 +374,15 @@ struct Viewer: View {
     }
     var cardGrip: some View {
         Button(action: model.changeLength) {
-            Image(systemName: "circle.grid.2x2.fill").font(.system(size: 10.5))
-                .foregroundStyle(model.shortVisible ? mint : .primary.opacity(0.75))
-                .frame(width: 24, height: 24)
-                .glassWell(in: Circle())
+            Image(systemName: "circle.grid.2x2.fill").font(.system(size: 11))
+                .foregroundStyle(model.shortVisible ? mint : .primary.opacity(0.82))
+                .frame(width: 30, height: 30)
                 .contentShape(Circle())
-        }.buttonStyle(.plain).accessibilityLabel(model.lengthAction)
-            .help(L("单击", "Click to ") + model.lengthAction + L("，按住拖动", " · Drag to move"))
+        }
+        .buttonStyle(.plain)
+        .appleLiquidGlass(in: Circle(), interactive: true, offscreenPreview: offscreenPreview)
+        .accessibilityLabel(model.lengthAction)
+        .help(L("单击", "Click to ") + model.lengthAction + L("，按住拖动", " · Drag to move"))
     }
     var stripReattachDroplet: some View {
         Button(action: model.reattach) {
@@ -385,7 +392,7 @@ struct Viewer: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .clearLiquidGlass(in: Circle(), interactive: true, offscreenPreview: offscreenPreview)
+        .appleLiquidGlass(in: Circle(), interactive: true, offscreenPreview: offscreenPreview)
         .accessibilityLabel(L("恢复贴靠右上角", "Reattach to top-right"))
         .help(L("恢复贴靠窗口右上角", "Reattach to top-right anchor"))
     }
@@ -430,7 +437,7 @@ struct Viewer: View {
         }
         .padding(.leading, short ? 5 : 7).padding(.trailing, short ? 6 : 14)
         .frame(width: short ? 210 : 419, height: 38, alignment: .leading)
-        .clearLiquidGlass(in: Capsule(), interactive: true, offscreenPreview: offscreenPreview)
+        .appleLiquidGlass(in: Capsule(), interactive: true, offscreenPreview: offscreenPreview)
 
         return Group {
             #if compiler(>=6.2)
@@ -456,40 +463,40 @@ struct Viewer: View {
         }
     }
     var card: some View {
-        VStack(alignment: .leading, spacing: 11) {
-            HStack(spacing: 5) {
+        let content = VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 6) {
                 if !model.isStatusPanel { cardGrip }
                 if model.isStatusPanel {
                     Button(action: model.toggle) {
-                        HStack(spacing: 5) {
-                            Image(systemName: "waveform.path.ecg").font(.system(size: 15, weight: .semibold))
+                        HStack(spacing: 6) {
+                            Image(systemName: "waveform.path.ecg").font(.system(size: 14.5, weight: .semibold))
                                 .foregroundStyle(mint)
-                            Text(L("Codex 用量", "Codex Usage")).font(.system(size: 14, weight: .semibold))
+                            Text(L("Codex 用量", "Codex Usage")).font(.system(size: 13.5, weight: .semibold))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1).fixedSize(horizontal: true, vertical: false)
                         }
-                        .padding(.horizontal, 10).frame(height: 28)
-                        .glassWell(in: Capsule())
+                        .padding(.horizontal, 12).frame(height: 30)
                         .contentShape(Capsule())
-                    }.buttonStyle(.plain).help(L("收起", "Collapse"))
-                    Spacer()
+                    }
+                    .buttonStyle(.plain)
+                    .appleLiquidGlass(in: Capsule(), interactive: true, offscreenPreview: offscreenPreview)
+                    .help(L("收起", "Collapse"))
                 } else {
-                    HStack(spacing: 5) {
-                        Image(systemName: "waveform.path.ecg").font(.system(size: 15, weight: .semibold))
+                    HStack(spacing: 6) {
+                        Image(systemName: "waveform.path.ecg").font(.system(size: 14.5, weight: .semibold))
                             .foregroundStyle(mint)
-                        Text(L("Codex 用量", "Codex Usage")).font(.system(size: 14, weight: .semibold))
+                        Text(L("Codex 用量", "Codex Usage")).font(.system(size: 13.5, weight: .semibold))
                             .foregroundStyle(.primary)
                             .lineLimit(1).fixedSize(horizontal: true, vertical: false)
                     }
-                    .padding(.horizontal, 10).frame(height: 28)
-                    .glassWell(in: Capsule())
-                    Spacer()
-                        .frame(height: 28).contentShape(Rectangle())
-                        .help(
-                            model.detached
-                                ? L("拖动移动，双击恢复贴靠右上角", "Drag to move · Double-click to reattach")
-                                : L("拖动移动", "Drag to move"))
+                    .padding(.horizontal, 12).frame(height: 30)
+                    .appleLiquidGlass(in: Capsule(), interactive: false, offscreenPreview: offscreenPreview)
+                    .help(
+                        model.detached
+                            ? L("拖动移动，双击恢复贴靠右上角", "Drag to move · Double-click to reattach")
+                            : L("拖动移动", "Drag to move"))
                 }
+                Spacer(minLength: 4)
                 if !model.isStatusPanel && model.detached {
                     icon("arrow.up.right", L("恢复贴靠右上角", "Reattach to top-right"), mint, model.reattach)
                 }
@@ -498,25 +505,32 @@ struct Viewer: View {
                 if !model.isStatusPanel { icon("xmark", L("隐藏悬浮窗", "Hide overlay"), nil, model.hide) }
             }
             Button(action: model.pick) {
-                HStack(spacing: 6) {
+                HStack(spacing: 7) {
                     Image(systemName: r.mode == L("已锁定", "Pinned") ? "pin.fill" : "bubble.left")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
-                    Text(r.chat?.title ?? L("选择对话", "Choose session")).lineLimit(1)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(muted)
+                    Text(r.chat?.title ?? L("选择对话", "Choose session"))
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
                     Spacer()
-                    Text(r.mode).font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text(r.mode).font(.system(size: 11, weight: .medium)).foregroundStyle(muted)
                     Image(systemName: "chevron.down").font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(muted)
                 }
-                .padding(.horizontal, 12).frame(height: 32)
-                .glassWell(in: Capsule())
-            }.buttonStyle(.plain).help(L("选择会话或恢复自动跟随", "Pin a session or follow the active window"))
-            HStack(spacing: 10) {
+                .padding(.horizontal, 14).frame(height: 36)
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .appleLiquidGlass(in: Capsule(), interactive: true, offscreenPreview: offscreenPreview)
+            .help(L("选择会话或恢复自动跟随", "Pin a session or follow the active window"))
+            HStack(spacing: 9) {
                 Tile(
                     label: L("上下文占用", "Context used"), value: s?.occupancy, tint: contextColor(s?.occupancy),
                     sub: s.map { units($0.context) + " / " + units($0.window) }
                         ?? L("等待请求", "Waiting for request"),
-                    icon: "rectangle.stack"
+                    icon: "rectangle.stack",
+                    offscreenPreview: offscreenPreview
                 )
                 .help(
                     L(
@@ -526,47 +540,66 @@ struct Viewer: View {
                 Tile(
                     label: L("缓存命中率", "Cache hit rate"), value: s?.rate, tint: sky,
                     sub: s.map { ($0.cached < 0 ? "—" : units($0.cached)) + " / " + units($0.input) }
-                        ?? L("等待请求", "Waiting for request"), icon: "bolt.fill"
+                        ?? L("等待请求", "Waiting for request"),
+                    icon: "bolt.fill",
+                    offscreenPreview: offscreenPreview
                 )
                 .help(L("最近一次请求的缓存输入 ÷ 全部输入", "Cached input divided by total input for the last request"))
             }
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text(L("账号剩余额度", "Remaining limits")).font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(.primary)
                     Spacer()
                     Text(L("回传 ", "Updated ") + dateText([h?.at, w?.at].compactMap { $0 }.max()))
-                        .foregroundStyle(.secondary)
-                        .font(.system(size: 11))
+                        .foregroundStyle(muted)
+                        .font(.system(size: 11, weight: .medium))
                 }
                 LimitLine(name: L("5 小时", "5 hr"), q: h, tint: iris)
                 LimitLine(name: L("每周", "Week"), q: w, tint: gold)
             }
-            .padding(.horizontal, 13).padding(.vertical, 11)
-            .glassWell(cornerRadius: 16)
-            Trend(report: r, mode: model.chart, select: model.selectChart).id(r.chat?.id)
-                .padding(.horizontal, 13).padding(.vertical, 11)
-                .glassWell(cornerRadius: 16)
-            HStack(spacing: 6) {
-                let statusColor = s == nil ? gold : mint
-                Circle().fill(statusColor).frame(width: 6.5, height: 6.5)
-                    .shadow(color: statusColor.opacity(0.6), radius: 3)
-                Text(
-                    r.error
-                        ?? (r.compacted
-                            ? L("压缩后等待请求", "Context compacted")
-                            : (r.chat?.model.uppercased() ?? L("等待数据", "Waiting for data")))
-                ).lineLimit(1)
-                Spacer()
-                Text(L("请求 ", "Request ") + dateText(s?.at))
+            .padding(.horizontal, 15).padding(.vertical, 13)
+            .appleLiquidGlass(
+                in: RoundedRectangle(cornerRadius: 22, style: .continuous), interactive: false,
+                offscreenPreview: offscreenPreview)
+            VStack(alignment: .leading, spacing: 10) {
+                Trend(report: r, mode: model.chart, select: model.selectChart).id(r.chat?.id)
+                Capsule().fill(Color.primary.opacity(0.08)).frame(height: 0.75)
+                HStack(spacing: 6) {
+                    let statusColor = s == nil ? gold : mint
+                    Circle().fill(statusColor).frame(width: 6.5, height: 6.5)
+                        .shadow(color: statusColor.opacity(0.6), radius: 3)
+                    Text(
+                        r.error
+                            ?? (r.compacted
+                                ? L("压缩后等待请求", "Context compacted")
+                                : (r.chat?.model.uppercased() ?? L("等待数据", "Waiting for data")))
+                    ).lineLimit(1)
+                    Spacer()
+                    Text(L("请求 ", "Request ") + dateText(s?.at))
+                }
+                .font(.system(size: 11, weight: .medium)).foregroundStyle(muted)
             }
-            .font(.system(size: 11, weight: .medium)).foregroundStyle(muted)
-            .padding(.horizontal, 11).frame(height: 26)
-            .glassWell(in: Capsule())
+            .padding(.horizontal, 15).padding(.vertical, 13)
+            .appleLiquidGlass(
+                in: RoundedRectangle(cornerRadius: 22, style: .continuous), interactive: false,
+                offscreenPreview: offscreenPreview)
         }
-        .padding(.horizontal, 16).padding(.vertical, 14).frame(width: 350)
-        .clearLiquidGlass(
-            in: RoundedRectangle(cornerRadius: 24, style: .continuous), interactive: false,
-            offscreenPreview: offscreenPreview)
+        .frame(width: 344)
+
+        return Group {
+            #if compiler(>=6.2)
+                if #available(macOS 26.0, *), !offscreenPreview {
+                    GlassEffectContainer(spacing: 10) {
+                        content
+                    }
+                } else {
+                    content
+                }
+            #else
+                content
+            #endif
+        }
     }
     var body: some View {
         Group { if model.compact { strip } else { card } }
@@ -600,9 +633,10 @@ struct Viewer: View {
     }
 }
 
-/// Outer shell: crystal-clear native Apple Liquid Glass (.clear) applied directly to content
-/// so GlassEffectContainer keeps text/icons crisp above the refractive glass layer.
-private struct ClearLiquidGlassModifier<S: InsettableShape>: ViewModifier {
+/// Single-layer native Apple Liquid Glass (.regular) following WWDC25 HIG:
+/// never stack glass on glass; each floating module is its own optical glass tile
+/// inside a GlassEffectContainer so system contrast & refraction stay crystal clear.
+private struct AppleLiquidGlassModifier<S: InsettableShape>: ViewModifier {
     let shape: S
     let interactive: Bool
     let offscreenPreview: Bool
@@ -613,7 +647,7 @@ private struct ClearLiquidGlassModifier<S: InsettableShape>: ViewModifier {
         #if compiler(>=6.2)
             if #available(macOS 26.0, *), !reduceTransparency, !offscreenPreview {
                 content
-                    .glassEffect(interactive ? .clear.interactive() : .clear, in: shape)
+                    .glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
             } else {
                 fallback(content)
             }
@@ -624,13 +658,20 @@ private struct ClearLiquidGlassModifier<S: InsettableShape>: ViewModifier {
 
     private func fallback(_ content: Content) -> some View {
         content
-            .background(reduceTransparency ? Material.regular : Material.ultraThin, in: shape)
+            .background {
+                ZStack {
+                    shape.fill(reduceTransparency ? Material.thick : Material.regular)
+                    shape.fill(
+                        scheme == .dark ? Color.black.opacity(0.24) : Color.white.opacity(0.45)
+                    )
+                }
+            }
             .overlay(
                 shape.strokeBorder(
                     LinearGradient(
                         colors: [
-                            Color.white.opacity(scheme == .dark ? 0.28 : 0.78),
-                            Color.white.opacity(scheme == .dark ? 0.06 : 0.18),
+                            Color.white.opacity(scheme == .dark ? 0.28 : 0.85),
+                            Color.white.opacity(scheme == .dark ? 0.06 : 0.22),
                             Color.white.opacity(scheme == .dark ? 0.14 : 0.40),
                         ],
                         startPoint: .topLeading, endPoint: .bottomTrailing),
@@ -639,47 +680,10 @@ private struct ClearLiquidGlassModifier<S: InsettableShape>: ViewModifier {
     }
 }
 
-/// Inner content boxes: high-contrast frosted translucent glass floating inside the clear Liquid Glass shell.
-/// Tint sits strictly in .background (behind content) so text, numbers, and charts stay razor-sharp.
-private struct GlassWellModifier<S: InsettableShape>: ViewModifier {
-    let shape: S
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorScheme) private var scheme
-
-    func body(content: Content) -> some View {
-        content
-            .background {
-                ZStack {
-                    shape.fill(reduceTransparency ? Material.thick : Material.regular)
-                    shape.fill(
-                        scheme == .dark ? Color.black.opacity(0.32) : Color.white.opacity(0.54)
-                    )
-                }
-            }
-            .overlay(
-                shape.strokeBorder(
-                    LinearGradient(
-                        colors: [
-                            Color.white.opacity(scheme == .dark ? 0.24 : 0.82),
-                            Color.white.opacity(scheme == .dark ? 0.06 : 0.22),
-                            Color.white.opacity(scheme == .dark ? 0.12 : 0.36),
-                        ],
-                        startPoint: .topLeading, endPoint: .bottomTrailing),
-                    lineWidth: 0.6
-                ).allowsHitTesting(false))
-    }
-}
-
 extension View {
-    func clearLiquidGlass<S: InsettableShape>(
+    func appleLiquidGlass<S: InsettableShape>(
         in shape: S, interactive: Bool = false, offscreenPreview: Bool = false
     ) -> some View {
-        modifier(ClearLiquidGlassModifier(shape: shape, interactive: interactive, offscreenPreview: offscreenPreview))
-    }
-    func glassWell<S: InsettableShape>(in shape: S) -> some View {
-        modifier(GlassWellModifier(shape: shape))
-    }
-    func glassWell(cornerRadius: CGFloat) -> some View {
-        glassWell(in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        modifier(AppleLiquidGlassModifier(shape: shape, interactive: interactive, offscreenPreview: offscreenPreview))
     }
 }

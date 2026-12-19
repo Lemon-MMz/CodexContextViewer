@@ -202,11 +202,11 @@ final class App: NSObject, NSApplicationDelegate {
                     try? await Task.sleep(nanoseconds: 400_000_000)
                     position()
                     print("expanded", panel.frame)
-                    let ok = panel.frame.height > 400 && panel.frame.width >= 349 + glassPad * 2
+                    let ok = panel.frame.height > 400 && panel.frame.width >= 343 + glassPad * 2
                     precondition(!model.compact && ok)
                     testDrag()
                     await testReattach()
-                    testClick(CGPoint(x: 293 + glassPad, y: panel.frame.height - 29 - glassPad))
+                    testClick(CGPoint(x: 293 + glassPad, y: panel.frame.height - 15 - glassPad))
                     try? await Task.sleep(nanoseconds: 400_000_000)
                     position()
                     print("return", panel.frame)
@@ -263,15 +263,15 @@ final class App: NSObject, NSApplicationDelegate {
         let innerW = w - glassPad * 2
         let fromTop = h - pt.y - glassPad
         guard x >= 0, x <= innerW, fromTop >= 0, fromTop <= h - glassPad * 2 else { return false }
-        // Header row: exclude left 4-dot grip and right action buttons (↗, ..., ^, ×).
-        if fromTop <= 48 {
-            return x >= 44 && x <= innerW - 122
+        // Header row: exclude left 4-dot grip and right circular action buttons (↗, ..., ^, ×).
+        if fromTop <= 36 {
+            return x >= 36 && x <= innerW - 142
         }
-        // Session picker button row.
-        if fromTop > 48 && fromTop <= 96 { return false }
+        // Session picker capsule row.
+        if fromTop > 36 && fromTop <= 84 { return false }
         // Chart mode tabs row (Fresh / Total / 7 days).
-        if fromTop >= 342 && fromTop <= 384 { return false }
-        // All other card body areas (KPI tiles, quotas, chart bars, footer) have no click action.
+        if fromTop >= 338 && fromTop <= 382 { return false }
+        // All other module areas (KPI squircles, quotas, chart bars, footer) have no click action.
         return true
     }
     func restoreAnchor() {

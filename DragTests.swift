@@ -81,11 +81,11 @@ extension App {
         for (x, mode) in [
             (useChinese ? 110.0 : 83, UsageMode.total), (useChinese ? 172.0 : 131, .days), (44.0, .fresh),
         ] {
-            testClick(CGPoint(x: x + glassPad, y: panel.frame.height - 365 - glassPad))
+            testClick(CGPoint(x: x + glassPad, y: panel.frame.height - 361 - glassPad))
             await settle()
             precondition(model.chart == mode, "Incorrect chart tab")
         }
-        testClick(CGPoint(x: 293 + glassPad, y: panel.frame.height - 29 - glassPad))
+        testClick(CGPoint(x: 293 + glassPad, y: panel.frame.height - 15 - glassPad))
         await settle()
         verifyShort(.quotas)
         testClick(CGPoint(x: 16 + glassPad, y: 19 + glassPad))
@@ -94,7 +94,7 @@ extension App {
         testClick(CGPoint(x: 105 + glassPad, y: 19 + glassPad))
         await settle()
         precondition(!model.compact)
-        testClick(CGPoint(x: 27 + glassPad, y: panel.frame.height - 29 - glassPad))
+        testClick(CGPoint(x: 15 + glassPad, y: panel.frame.height - 15 - glassPad))
         await settle()
         verifyShort(.quotas)
         print("PASS chart tabs and values, both halves, four-dot button, detail and restore")
@@ -220,7 +220,7 @@ extension App {
         // Expanded card mode: native full-interval double-click on title bar & card body,
         // plus one-click header ↗ reattach button.
         let spots = [
-            CGPoint(x: 120 + glassPad, y: start.height - 28 - glassPad),
+            CGPoint(x: 90 + glassPad, y: start.height - 15 - glassPad),
             CGPoint(x: 105 + glassPad, y: 220 + glassPad),
         ]
         for spot in spots {
@@ -342,7 +342,7 @@ extension App {
         let popup = statusPanel.window
         print("First status action ms", 1000 * (CACurrentMediaTime() - start), popup.frame)
         await delay()
-        precondition(statusPanel.opened && popup.isVisible && popup.frame.width >= 349)
+        precondition(statusPanel.opened && popup.isVisible && popup.frame.width >= 343)
         statusPanel.viewModel.selectChart(.fresh)
         statusPanel.sync()
         precondition(statusPanel.viewModel.chart == .fresh)
@@ -356,7 +356,7 @@ extension App {
                         context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!, atStart: false)
             }
         }
-        send(popup, CGPoint(x: 85 + glassPad, y: popup.frame.height - 29 - glassPad))
+        send(popup, CGPoint(x: 55 + glassPad, y: popup.frame.height - 15 - glassPad))
         await delay()
         precondition(!statusPanel.opened && !popup.isVisible, "header")
         status()
