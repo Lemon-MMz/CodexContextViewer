@@ -198,7 +198,7 @@ final class PanelSurface: NSView {
         host.layoutSubtreeIfNeeded()
         let mask = CALayer()
         mask.backgroundColor = NSColor.black.cgColor
-        mask.cornerRadius = target.height <= 44 ? target.height / 2 : 24
+        mask.cornerRadius = target.height <= 64 ? target.height / 2 : 30
         mask.cornerCurve = .continuous
         mask.frame = end
         base.mask = mask

@@ -9,7 +9,9 @@ extension App {
             let rect = panel.frame
             print("short strip", group, rect)
             precondition(model.shortVisible && model.shortGroup == group)
-            precondition(abs(rect.width - full.width / 2) < 2 && rect.height == full.height)
+            precondition(
+                abs((rect.width - glassPad * 2) - (full.width - glassPad * 2) / 2) < 2
+                    && rect.height == full.height)
             precondition(abs(rect.maxX - full.maxX) < 2)
         }
         let demo = model.report
@@ -34,7 +36,7 @@ extension App {
         // Both attached and detached strips must dispatch immediately (0 ms click delay).
         func timeDot(detached: Bool) async {
             let start = CACurrentMediaTime()
-            testClick(CGPoint(x: 16, y: 19))
+            testClick(CGPoint(x: 16 + glassPad, y: 19 + glassPad))
             while !model.shortened && CACurrentMediaTime() - start < 0.25 {
                 try? await Task.sleep(nanoseconds: 2_000_000)
             }
@@ -46,24 +48,24 @@ extension App {
             await settle()
         }
         await timeDot(detached: false)
-        let grip = CGPoint(x: 16, y: 19)
+        let grip = CGPoint(x: 16 + glassPad, y: 19 + glassPad)
         sendMouse(.leftMouseDown, grip)
         sendMouse(.leftMouseDragged, CGPoint(x: -48, y: 0))
         sendMouse(.leftMouseUp, grip)
         precondition(model.detached && panel.frame.width > full.width + 20)
         await timeDot(detached: true)
-        // Clicking the dynamic trailing ↗ button on the detached strip reattaches immediately.
-        testClick(CGPoint(x: panel.frame.width - 17, y: 19))
+        // Clicking the dynamic floating ↗ liquid droplet on the detached strip reattaches immediately.
+        testClick(CGPoint(x: panel.frame.width - 19 - glassPad, y: 19 + glassPad))
         try? await Task.sleep(nanoseconds: 50_000_000)
         precondition(!model.detached && point == nil && panel.frame == full && !model.shortened && model.compact)
         // Magnetic snap: dragging near the top-right anchor (<= 28 pt) snaps back cleanly.
-        let spot = CGPoint(x: 100, y: 19)
+        let spot = CGPoint(x: 100 + glassPad, y: 19 + glassPad)
         sendMouse(.leftMouseDown, spot)
         sendMouse(.leftMouseDragged, CGPoint(x: spot.x - 16, y: spot.y - 10))
         sendMouse(.leftMouseUp, spot)
         precondition(!model.detached && point == nil && panel.frame == full)
         print("PASS 0ms single-click (attached & detached), dynamic reattach button, and magnetic snap")
-        testClick(CGPoint(x: 16, y: 19))
+        testClick(CGPoint(x: 16 + glassPad, y: 19 + glassPad))
         await settle()
         verifyShort(.session)
         testDrag()
@@ -73,26 +75,26 @@ extension App {
         act(menuItem)
         await settle()
         verifyShort(.quotas)
-        testClick(CGPoint(x: 105, y: 19))
+        testClick(CGPoint(x: 105 + glassPad, y: 19 + glassPad))
         await settle()
         precondition(!model.compact && panel.frame.height > 400)
         for (x, mode) in [
-            (useChinese ? 110.0 : 83, UsageMode.total), (useChinese ? 172.0 : 131, .days), (40.0, .fresh),
+            (useChinese ? 110.0 : 83, UsageMode.total), (useChinese ? 172.0 : 131, .days), (44.0, .fresh),
         ] {
-            testClick(CGPoint(x: x, y: panel.frame.height - 365))
+            testClick(CGPoint(x: x + glassPad, y: panel.frame.height - 365 - glassPad))
             await settle()
             precondition(model.chart == mode, "Incorrect chart tab")
         }
-        testClick(CGPoint(x: 298, y: panel.frame.height - 29))
+        testClick(CGPoint(x: 293 + glassPad, y: panel.frame.height - 29 - glassPad))
         await settle()
         verifyShort(.quotas)
-        testClick(CGPoint(x: 16, y: 19))
+        testClick(CGPoint(x: 16 + glassPad, y: 19 + glassPad))
         await settle()
         precondition(panel.frame == full && !model.shortened)
-        testClick(CGPoint(x: 105, y: 19))
+        testClick(CGPoint(x: 105 + glassPad, y: 19 + glassPad))
         await settle()
         precondition(!model.compact)
-        testClick(CGPoint(x: 29, y: panel.frame.height - 29))
+        testClick(CGPoint(x: 27 + glassPad, y: panel.frame.height - 29 - glassPad))
         await settle()
         verifyShort(.quotas)
         print("PASS chart tabs and values, both halves, four-dot button, detail and restore")
@@ -179,9 +181,9 @@ extension App {
         let start = panel.frame
         let compact = model.compact
         if compact {
-            // Strip mode: detached shows trailing ↗ button; clicking it reattaches cleanly,
+            // Strip mode: detached shows floating ↗ droplet; clicking it reattaches cleanly,
             // and releasing within the 28pt magnetic zone snaps back automatically.
-            let spot = CGPoint(x: 108, y: 18)
+            let spot = CGPoint(x: 108 + glassPad, y: 18 + glassPad)
             sendMouse(.leftMouseDown, spot)
             sendMouse(.leftMouseDragged, CGPoint(x: spot.x - 74, y: spot.y - 27))
             sendMouse(.leftMouseUp, spot)
@@ -190,7 +192,7 @@ extension App {
                 point != nil && model.detached && panel.frame.width > start.width + 20,
                 "Expected detached strip width > \(start.width + 20), got \(panel.frame.width), detached=\(model.detached)"
             )
-            testClick(CGPoint(x: panel.frame.width - 17, y: 18))
+            testClick(CGPoint(x: panel.frame.width - 19 - glassPad, y: 18 + glassPad))
             try? await Task.sleep(nanoseconds: 80_000_000)
             precondition(
                 point == nil && fraction == nil && !model.detached && panel.frame == start
@@ -203,7 +205,7 @@ extension App {
             sendMouse(.leftMouseUp, spot)
             try? await Task.sleep(nanoseconds: 50_000_000)
             precondition(model.detached)
-            let snapStart = CGPoint(x: 108, y: 18)
+            let snapStart = CGPoint(x: 108 + glassPad, y: 18 + glassPad)
             sendMouse(.leftMouseDown, snapStart)
             sendMouse(.leftMouseDragged, CGPoint(x: snapStart.x + 64, y: snapStart.y + 20))
             sendMouse(.leftMouseUp, snapStart)
@@ -218,8 +220,8 @@ extension App {
         // Expanded card mode: native full-interval double-click on title bar & card body,
         // plus one-click header ↗ reattach button.
         let spots = [
-            CGPoint(x: 120, y: start.height - 28),
-            CGPoint(x: 105, y: 220),
+            CGPoint(x: 120 + glassPad, y: start.height - 28 - glassPad),
+            CGPoint(x: 105 + glassPad, y: 220 + glassPad),
         ]
         for spot in spots {
             sendMouse(.leftMouseDown, spot)
@@ -354,7 +356,7 @@ extension App {
                         context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!, atStart: false)
             }
         }
-        send(popup, CGPoint(x: 85, y: popup.frame.height - 29))
+        send(popup, CGPoint(x: 85 + glassPad, y: popup.frame.height - 29 - glassPad))
         await delay()
         precondition(!statusPanel.opened && !popup.isVisible, "header")
         status()

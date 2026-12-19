@@ -198,19 +198,19 @@ final class App: NSObject, NSApplicationDelegate {
                     print("compact", panel.isVisible, panel.frame, model.report.mode)
                     testDrag()
                     await testReattach()
-                    testClick(CGPoint(x: 108, y: 18))
+                    testClick(CGPoint(x: 108 + glassPad, y: 18 + glassPad))
                     try? await Task.sleep(nanoseconds: 400_000_000)
                     position()
                     print("expanded", panel.frame)
-                    let ok = panel.frame.height > 400 && panel.frame.width >= 349
+                    let ok = panel.frame.height > 400 && panel.frame.width >= 349 + glassPad * 2
                     precondition(!model.compact && ok)
                     testDrag()
                     await testReattach()
-                    testClick(CGPoint(x: 299, y: panel.frame.height - 29))
+                    testClick(CGPoint(x: 293 + glassPad, y: panel.frame.height - 29 - glassPad))
                     try? await Task.sleep(nanoseconds: 400_000_000)
                     position()
                     print("return", panel.frame)
-                    precondition(ok && panel.frame.height < 44)
+                    precondition(ok && panel.frame.height < 44 + glassPad * 2)
                     await self.testShortStrip()
                 }
             }
@@ -259,10 +259,13 @@ final class App: NSObject, NSApplicationDelegate {
         guard !model.compact, point != nil || fraction != nil else { return false }
         let h = panel.frame.height
         let w = panel.frame.width
-        let fromTop = h - pt.y
+        let x = pt.x - glassPad
+        let innerW = w - glassPad * 2
+        let fromTop = h - pt.y - glassPad
+        guard x >= 0, x <= innerW, fromTop >= 0, fromTop <= h - glassPad * 2 else { return false }
         // Header row: exclude left 4-dot grip and right action buttons (↗, ..., ^, ×).
         if fromTop <= 48 {
-            return pt.x >= 44 && pt.x <= w - 122
+            return x >= 44 && x <= innerW - 122
         }
         // Session picker button row.
         if fromTop > 48 && fromTop <= 96 { return false }
@@ -528,7 +531,7 @@ if CommandLine.arguments.contains("--test") {
             }
             for dark in [true, false] {
                 let renderer = ImageRenderer(
-                    content: Viewer(model: model).environment(\.colorScheme, dark ? .dark : .light))
+                    content: Viewer(model: model, offscreenPreview: true).environment(\.colorScheme, dark ? .dark : .light))
                 renderer.scale = 2
                 let rep = NSBitmapImageRep(cgImage: renderer.cgImage!)
                 let file = "build/\(name)-\(dark ? "dark":"light").png"

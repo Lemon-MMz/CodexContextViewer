@@ -328,9 +328,11 @@ final class Model: ObservableObject {
     var lengthAction: String { shortVisible ? L("恢复完整状态条", "Show full strip") : L("缩为短条", "Use short strip") }
     var toggle: () -> Void = {}, options: () -> Void = {}, pick: () -> Void = {}, hide: () -> Void = {}, reattach: () -> Void = {}
 }
+let glassPad: CGFloat = 8
 struct Viewer: View {
     @ObservedObject var model: Model
     var hasGlassBacking = false
+    var offscreenPreview = false
     var r: Report { model.report }
     var s: Sample? { r.current }
     var h: Quota? { r.limits[300] }
@@ -350,8 +352,8 @@ struct Viewer: View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 11.5, weight: .medium))
                 .frame(width: 24, height: 24)
-                .background(Color.primary.opacity(0.06), in: Circle())
-                .overlay(Circle().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.5))
+                .background(.thinMaterial, in: Circle())
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.28), lineWidth: 0.5))
                 .contentShape(Circle())
         }
         .buttonStyle(.plain).foregroundStyle(tint ?? .secondary).help(title).accessibilityLabel(title)
@@ -374,7 +376,7 @@ struct Viewer: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .liquidGlassSurface(in: Circle(), interactive: true)
+        .clearLiquidGlass(in: Circle(), interactive: true, offscreenPreview: offscreenPreview)
         .accessibilityLabel(L("恢复贴靠右上角", "Reattach to top-right"))
         .help(L("恢复贴靠窗口右上角", "Reattach to top-right anchor"))
     }
@@ -401,7 +403,7 @@ struct Viewer: View {
                         item(L("缓存", "Hit"), s?.rate, sky)
                     }
                     if !short {
-                        Capsule().fill(Color.primary.opacity(0.14)).frame(width: 1, height: 14)
+                        Capsule().fill(Color.primary.opacity(0.16)).frame(width: 1, height: 14)
                     }
                     if last {
                         item(short ? L("5 小时", "5 hr") : "5h", h?.remaining, quotaColor(h?.remaining, iris))
@@ -419,11 +421,11 @@ struct Viewer: View {
         }
         .padding(.leading, short ? 5 : 7).padding(.trailing, short ? 6 : 14)
         .frame(width: short ? 210 : 419, height: 38, alignment: .leading)
-        .liquidGlassSurface(in: Capsule(), interactive: true)
+        .clearLiquidGlass(in: Capsule(), interactive: true, offscreenPreview: offscreenPreview)
 
         return Group {
             #if compiler(>=6.2)
-                if #available(macOS 26.0, *) {
+                if #available(macOS 26.0, *), !offscreenPreview {
                     GlassEffectContainer(spacing: 12) {
                         HStack(spacing: 6) {
                             mainPill
@@ -541,10 +543,13 @@ struct Viewer: View {
                 .padding(.horizontal, 4)
         }
         .padding(.horizontal, 16).padding(.vertical, 14).frame(width: 350)
-        .liquidGlassSurface(in: RoundedRectangle(cornerRadius: 24, style: .continuous), interactive: false)
+        .clearLiquidGlass(
+            in: RoundedRectangle(cornerRadius: 24, style: .continuous), interactive: false,
+            offscreenPreview: offscreenPreview)
     }
     var body: some View {
         Group { if model.compact { strip } else { card } }
+            .padding(glassPad)
             .font(.system(size: 13)).fixedSize()
             .contextMenu {
                 if model.isStatusPanel {
@@ -574,22 +579,20 @@ struct Viewer: View {
     }
 }
 
-/// Native macOS 26+ Regular Liquid Glass with graceful Material fallback on macOS 14–15.
-private struct LiquidGlassModifier<S: InsettableShape>: ViewModifier {
+/// Outer shell: crystal-clear native Apple Liquid Glass (.clear) applied directly to content
+/// so GlassEffectContainer keeps text/icons crisp above the refractive glass layer.
+private struct ClearLiquidGlassModifier<S: InsettableShape>: ViewModifier {
     let shape: S
     let interactive: Bool
+    let offscreenPreview: Bool
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
         #if compiler(>=6.2)
-            if #available(macOS 26.0, *), !reduceTransparency {
+            if #available(macOS 26.0, *), !reduceTransparency, !offscreenPreview {
                 content
-                    .background {
-                        Color.clear
-                            .glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
-                            .allowsHitTesting(false)
-                    }
+                    .glassEffect(interactive ? .clear.interactive() : .clear, in: shape)
             } else {
                 fallback(content)
             }
@@ -605,9 +608,40 @@ private struct LiquidGlassModifier<S: InsettableShape>: ViewModifier {
                 shape.strokeBorder(
                     LinearGradient(
                         colors: [
-                            Color.white.opacity(scheme == .dark ? 0.24 : 0.72),
+                            Color.white.opacity(scheme == .dark ? 0.28 : 0.78),
+                            Color.white.opacity(scheme == .dark ? 0.06 : 0.18),
+                            Color.white.opacity(scheme == .dark ? 0.14 : 0.40),
+                        ],
+                        startPoint: .topLeading, endPoint: .bottomTrailing),
+                    lineWidth: 0.65
+                ).allowsHitTesting(false))
+    }
+}
+
+/// Inner content boxes: frosted translucent glass (.thinMaterial) floating inside the clear Liquid Glass shell.
+private struct GlassWellModifier<S: InsettableShape>: ViewModifier {
+    let shape: S
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content
+            .background(
+                reduceTransparency ? Material.regular : Material.thin,
+                in: shape
+            )
+            .overlay(
+                shape.fill(
+                    scheme == .dark ? Color.black.opacity(0.14) : Color.white.opacity(0.22)
+                ).allowsHitTesting(false)
+            )
+            .overlay(
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(scheme == .dark ? 0.22 : 0.72),
                             Color.white.opacity(scheme == .dark ? 0.05 : 0.16),
-                            Color.white.opacity(scheme == .dark ? 0.12 : 0.35),
+                            Color.white.opacity(scheme == .dark ? 0.11 : 0.30),
                         ],
                         startPoint: .topLeading, endPoint: .bottomTrailing),
                     lineWidth: 0.6
@@ -615,32 +649,11 @@ private struct LiquidGlassModifier<S: InsettableShape>: ViewModifier {
     }
 }
 
-private struct GlassWellModifier<S: InsettableShape>: ViewModifier {
-    let shape: S
-    @Environment(\.colorScheme) private var scheme
-
-    func body(content: Content) -> some View {
-        content
-            .background(
-                shape.fill(Color.primary.opacity(scheme == .dark ? 0.06 : 0.042))
-            )
-            .overlay(
-                shape.strokeBorder(
-                    LinearGradient(
-                        colors: [
-                            Color.white.opacity(scheme == .dark ? 0.16 : 0.65),
-                            Color.white.opacity(scheme == .dark ? 0.03 : 0.12),
-                            Color.white.opacity(scheme == .dark ? 0.08 : 0.24),
-                        ],
-                        startPoint: .topLeading, endPoint: .bottomTrailing),
-                    lineWidth: 0.5
-                ).allowsHitTesting(false))
-    }
-}
-
 extension View {
-    func liquidGlassSurface<S: InsettableShape>(in shape: S, interactive: Bool = false) -> some View {
-        modifier(LiquidGlassModifier(shape: shape, interactive: interactive))
+    func clearLiquidGlass<S: InsettableShape>(
+        in shape: S, interactive: Bool = false, offscreenPreview: Bool = false
+    ) -> some View {
+        modifier(ClearLiquidGlassModifier(shape: shape, interactive: interactive, offscreenPreview: offscreenPreview))
     }
     func glassWell<S: InsettableShape>(in shape: S) -> some View {
         modifier(GlassWellModifier(shape: shape))

@@ -331,8 +331,8 @@ extension App {
         guard let bounds = screen?.visibleFrame else { return nil }
         let use = rect.intersection(bounds)
         return CGPoint(
-            x: use.isEmpty ? bounds.maxX - 16 : use.maxX - 16,
-            y: use.isEmpty ? bounds.maxY - 12 : use.maxY - 60)
+            x: use.isEmpty ? bounds.maxX - 16 + glassPad : use.maxX - 16 + glassPad,
+            y: use.isEmpty ? bounds.maxY - 12 + glassPad : use.maxY - 60 + glassPad)
     }
     func remember(_ end: CGPoint) {
         // Magnetic snap: releasing near the default top-right anchor reattaches cleanly.
@@ -399,8 +399,8 @@ extension App {
         var anchor =
             point.flatMap { p in NSScreen.screens.contains(where: { $0.frame.contains(p) }) ? p : nil }
             ?? CGPoint(
-                x: use.isEmpty ? bounds.maxX - 16 : use.maxX - 16,
-                y: use.isEmpty ? bounds.maxY - 12 : use.maxY - 60)
+                x: use.isEmpty ? bounds.maxX - 16 + glassPad : use.maxX - 16 + glassPad,
+                y: use.isEmpty ? bounds.maxY - 12 + glassPad : use.maxY - 60 + glassPad)
         if let p = fraction {
             anchor.x = rect.minX + size.width + max(0, rect.width - size.width) * p.x
             anchor.y = rect.maxY - max(0, rect.height - size.height) * p.y
