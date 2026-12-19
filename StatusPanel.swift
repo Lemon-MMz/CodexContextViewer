@@ -61,7 +61,7 @@ final class StatusPanel {
                 }
                 return event
             }
-            if event.window === app.bar.button?.window || event.window === self.window { return event }
+            if event.window === self.window || self.isStatusClick(event) { return event }
             if self.opened { self.close() } else if event.window !== app.panel { app.collapseOutside() }
             return event
         }
@@ -69,6 +69,15 @@ final class StatusPanel {
             self, selector: #selector(spaceChanged), name: NSWorkspace.activeSpaceDidChangeNotification,
             object: nil)
     }
+    // A system-hosted menu bar can report the same press as an outside
+    // click before forwarding it to the status button. Only the button toggles.
+    func isStatusClick(_ event: NSEvent) -> Bool {
+        guard let button = owner?.bar.button, let host = button.window else { return false }
+        if event.window === host { return true }
+        let point = event.window?.convertPoint(toScreen: event.locationInWindow) ?? event.locationInWindow
+        return host.convertToScreen(button.convert(button.bounds, to: nil)).contains(point)
+    }
+
     @objc private func spaceChanged() { close() }
 
     func sync() {
@@ -123,8 +132,8 @@ final class StatusPanel {
         window.orderFrontRegardless()
         global = NSEvent.addGlobalMonitorForEvents(matching: [
             .leftMouseDown, .rightMouseDown, .otherMouseDown,
-        ]) { [weak self] _ in
-            guard let self, !self.menuTracking else { return }
+        ]) { [weak self] event in
+            guard let self, !self.menuTracking, !self.isStatusClick(event) else { return }
             self.close()
         }
         app.scheduleData(after: 0.02)

@@ -267,7 +267,7 @@ final class App: NSObject, NSApplicationDelegate {
             "Codex · " + (r.chat?.title ?? L("等待会话", "Waiting for a session")) + L("\n上下文 ", "\nContext ")
             + context + L("   缓存命中 ", "   Cache hits ") + cache + L("\n5 小时剩余 ", "\n5h left ") + h
             + L("   本周剩余 ", "   Weekly left ") + w
-            + L("\n左击展开，右击设置", "\nClick to expand · Right-click for settings")
+            + L("\n左击展开或收起，右击设置", "\nClick to toggle · Right-click for settings")
     }
     func restoreAnchor() {
         panel.cancelPendingClick()

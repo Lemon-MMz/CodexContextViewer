@@ -272,6 +272,17 @@ extension App {
             if x == 2150 { precondition(rect.midX == anchor.midX) }
         }
         await delay()
+        // System-hosted status items also send a windowless screen-space press.
+        let button = bar.button!
+        let frame = button.window!.convertToScreen(button.convert(button.bounds, to: nil))
+        func screenPress(_ x: CGFloat) -> NSEvent {
+            NSEvent.mouseEvent(
+                with: .leftMouseDown, location: CGPoint(x: x, y: frame.midY), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+        }
+        precondition(statusPanel.isStatusClick(screenPress(frame.midX)))
+        precondition(!statusPanel.isStatusClick(screenPress(frame.maxX + 5)))
         let start = CACurrentMediaTime()
         status()
         let popup = statusPanel.window
