@@ -108,7 +108,7 @@ final class App: NSObject, NSApplicationDelegate {
     let panel = FloatPanel(
         contentRect: NSRect(x: 0, y: 0, width: 380, height: 38),
         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-    lazy var host = NSHostingView(rootView: Viewer(model: model, hasGlassBacking: true))
+    lazy var host = NSHostingView(rootView: Viewer(model: model, hasGlassBacking: false))
     lazy var surface = PanelSurface(host)
     var revealID = 0
     var pin = prefs.string(forKey: "pin") ?? ""
@@ -136,7 +136,7 @@ final class App: NSObject, NSApplicationDelegate {
         bar.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
+        panel.hasShadow = false
         panel.level = .floating
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]

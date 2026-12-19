@@ -48,9 +48,6 @@ enum Motion {
 /// every display refresh. Only the outgoing view's own pixels are kept, in RAM.
 final class PanelSurface: NSView {
     let host: NSHostingView<Viewer>
-    // Keep one live glass layer beneath both content states. The animation
-    // mask clips the glass too, but the fading snapshots never include it.
-    private let backing = NSHostingView(rootView: GlassBackground())
     private var cover: CALayer?
     private var finalFrame: CGRect?
     private var completion: DispatchWorkItem?
@@ -87,10 +84,6 @@ final class PanelSurface: NSView {
         self.host = host
         super.init(frame: .zero)
         wantsLayer = true
-        backing.sizingOptions = []
-        backing.frame = bounds
-        backing.autoresizingMask = [.width, .height]
-        addSubview(backing)
         host.wantsLayer = true
         host.autoresizingMask = []
         host.sizingOptions = [.intrinsicContentSize]
@@ -148,7 +141,6 @@ final class PanelSurface: NSView {
         host.layer?.removeAnimation(forKey: "viewer.transform.translation.y")
         window?.setFrame(target, display: false)
         host.frame = CGRect(origin: .zero, size: target.size)
-        backing.frame = bounds
         window?.invalidateShadow()
         CATransaction.commit()
     }
@@ -173,7 +165,6 @@ final class PanelSurface: NSView {
                 w.invalidateShadow()
                 let local = CGRect(origin: .zero, size: target.size)
                 if host.frame != local { host.frame = local }
-                if backing.frame != local { backing.frame = local }
                 startOrigin = w.frame.origin
             }
             let link = screen.displayLink(target: self, selector: #selector(stepReturn(_:)))
@@ -192,7 +183,6 @@ final class PanelSurface: NSView {
             }
             let local = CGRect(origin: .zero, size: target.size)
             if host.frame != local { host.frame = local }
-            if backing.frame != local { backing.frame = local }
             return
         }
         let union = old.union(target)
@@ -206,11 +196,9 @@ final class PanelSurface: NSView {
         w.setFrame(union, display: false)
         host.frame = end
         host.layoutSubtreeIfNeeded()
-        backing.frame = bounds
-        backing.layoutSubtreeIfNeeded()
         let mask = CALayer()
         mask.backgroundColor = NSColor.black.cgColor
-        mask.cornerRadius = 19
+        mask.cornerRadius = target.height <= 44 ? target.height / 2 : 24
         mask.cornerCurve = .continuous
         mask.frame = end
         base.mask = mask

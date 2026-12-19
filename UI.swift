@@ -49,11 +49,19 @@ struct Donut: View {
 struct Track: View {
     let number: Double?
     let tint: Color
+    @Environment(\.colorScheme) private var scheme
     var body: some View {
         GeometryReader { proxy in
+            let fraction = max(0, min(1, (number ?? 0) / 100))
             ZStack(alignment: .leading) {
-                Capsule().fill(tint.opacity(0.14))
-                Capsule().fill(tint).frame(width: proxy.size.width * max(0, min(1, (number ?? 0) / 100)))
+                Capsule().fill(Color.primary.opacity(scheme == .dark ? 0.11 : 0.08))
+                Capsule().fill(
+                    LinearGradient(
+                        colors: [tint.opacity(0.84), tint],
+                        startPoint: .leading, endPoint: .trailing)
+                )
+                .frame(width: proxy.size.width * fraction)
+                .shadow(color: tint.opacity(scheme == .dark ? 0.32 : 0.18), radius: 3, y: 1)
             }
         }.frame(height: 6)
     }
@@ -65,16 +73,19 @@ struct Tile: View {
     let sub: String
     let icon: String
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 5) {
-                Image(systemName: icon).foregroundStyle(tint)
-                Text(label).font(.system(size: 12, weight: .medium))
+                Image(systemName: icon).font(.system(size: 11, weight: .semibold)).foregroundStyle(tint)
+                Text(label).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.secondary)
             }
-            Text(pct(value, dec: true)).font(.system(size: 29, weight: .semibold, design: .rounded))
+            Text(pct(value, dec: true)).font(.system(size: 27, weight: .semibold, design: .rounded))
                 .monospacedDigit()
             Track(number: value, tint: tint)
-            Text(sub).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
-        }.frame(maxWidth: .infinity, alignment: .leading)
+            Text(sub).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassWell(cornerRadius: 15)
     }
 }
 struct LimitLine: View {
@@ -169,14 +180,23 @@ struct Trend: View {
                     ZStack(alignment: .bottom) {
                         if let bar {
                             VStack(spacing: 0) {
-                                if bar.output > 0 { mint.frame(height: outHeight) }
+                                if bar.output > 0 {
+                                    LinearGradient(
+                                        colors: [mint, mint.opacity(0.82)],
+                                        startPoint: .top, endPoint: .bottom
+                                    ).frame(height: outHeight)
+                                }
                                 if bar.input > 0 {
-                                    (dayMode ? mint : sky).frame(height: max(0, height - outHeight))
+                                    let c = dayMode ? mint : sky
+                                    LinearGradient(
+                                        colors: [c, c.opacity(0.76)],
+                                        startPoint: .top, endPoint: .bottom
+                                    ).frame(height: max(0, height - outHeight))
                                 }
                             }
                             .frame(width: width, height: height, alignment: .bottom)
-                            .clipShape(RoundedRectangle(cornerRadius: min(2.5, height * 0.35)))
-                            .opacity(n == selected ? 1 : 0.67)
+                            .clipShape(RoundedRectangle(cornerRadius: min(3.5, max(2, width * 0.36)), style: .continuous))
+                            .opacity(n == selected ? 1 : 0.64)
                         } else {
                             Text("–").font(.caption2).foregroundStyle(.secondary)
                         }
@@ -221,22 +241,28 @@ struct Trend: View {
         let sample = dayMode || bars.isEmpty ? nil : recent[i]
         VStack(spacing: 8) {
             HStack(spacing: 4) {
-                ForEach(UsageMode.allCases, id: \.self) { tab in
-                    Button {
-                        point.hover = nil
-                        select(tab)
-                    } label: {
-                        Text(tab.label)
-                            .font(.system(size: 11.5, weight: mode == tab ? .semibold : .medium))
-                            .padding(.horizontal, 5).frame(height: 22)
-                            .background(
-                                mode == tab ? Color.primary.opacity(0.09) : Color.clear,
-                                in: RoundedRectangle(cornerRadius: 6)
-                            )
-                            .foregroundStyle(mode == tab ? Color.primary : muted)
-                            .contentShape(Rectangle())
-                    }.buttonStyle(.plain).help(tab.help)
+                HStack(spacing: 2) {
+                    ForEach(UsageMode.allCases, id: \.self) { tab in
+                        Button {
+                            point.hover = nil
+                            select(tab)
+                        } label: {
+                            Text(tab.label)
+                                .font(.system(size: 11, weight: mode == tab ? .semibold : .medium))
+                                .padding(.horizontal, 7).frame(height: 22)
+                                .background {
+                                    if mode == tab {
+                                        Capsule().fill(Color.primary.opacity(0.11))
+                                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 0.5))
+                                    }
+                                }
+                                .foregroundStyle(mode == tab ? Color.primary : muted)
+                                .contentShape(Capsule())
+                        }.buttonStyle(.plain).help(tab.help)
+                    }
                 }
+                .padding(2)
+                .background(Color.primary.opacity(0.05), in: Capsule())
                 Spacer(minLength: 2)
                 Text(current.map { $0.total.formatted() + " tokens" } ?? "—")
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
@@ -320,11 +346,15 @@ struct Viewer: View {
                 .frame(width: 36, alignment: .leading)
         }
     }
-    func icon(_ symbol: String, _ title: String, _ action: @escaping () -> Void) -> some View {
+    func icon(_ symbol: String, _ title: String, _ tint: Color? = nil, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).frame(width: 22, height: 24).contentShape(Rectangle())
+            Image(systemName: symbol).font(.system(size: 11.5, weight: .medium))
+                .frame(width: 24, height: 24)
+                .background(Color.primary.opacity(0.06), in: Circle())
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.5))
+                .contentShape(Circle())
         }
-        .buttonStyle(.plain).foregroundStyle(.secondary).help(title).accessibilityLabel(title)
+        .buttonStyle(.plain).foregroundStyle(tint ?? .secondary).help(title).accessibilityLabel(title)
     }
     var grip: some View {
         Button(action: model.changeLength) {
@@ -336,14 +366,17 @@ struct Viewer: View {
                 L("单击", "Click to ") + model.lengthAction
                     + L("，按住拖动", " · Drag to move"))
     }
-    var stripReattach: some View {
+    var stripReattachDroplet: some View {
         Button(action: model.reattach) {
-            Image(systemName: "arrow.up.right").font(.system(size: 10.5, weight: .semibold))
+            Image(systemName: "arrow.up.right").font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(mint)
-                .frame(width: 22, height: 30).contentShape(Rectangle())
-        }.buttonStyle(.plain)
-            .accessibilityLabel(L("恢复贴靠右上角", "Reattach to top-right"))
-            .help(L("恢复贴靠窗口右上角", "Reattach to top-right anchor"))
+                .frame(width: 38, height: 38)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .liquidGlassSurface(in: Circle(), interactive: true)
+        .accessibilityLabel(L("恢复贴靠右上角", "Reattach to top-right"))
+        .help(L("恢复贴靠窗口右上角", "Reattach to top-right anchor"))
     }
     var strip: some View {
         let short = model.shortVisible
@@ -359,7 +392,7 @@ struct Viewer: View {
         let hint =
             "\(r.chat?.title ?? L("等待会话", "Waiting for a session")) · \(r.mode)\n\(label)\n"
             + L("单击展开，按住拖动", "Click to expand · Drag to move")
-        return HStack(spacing: short ? 3 : (useChinese ? 6 : 10)) {
+        let mainPill = HStack(spacing: short ? 3 : (useChinese ? 6 : 10)) {
             grip
             Button(action: model.toggle) {
                 HStack(spacing: short ? 3 : (useChinese ? 6 : 10)) {
@@ -367,7 +400,9 @@ struct Viewer: View {
                         item(L("上下文", "Ctx"), s?.occupancy, contextColor(s?.occupancy))
                         item(L("缓存", "Hit"), s?.rate, sky)
                     }
-                    if !short { Divider().frame(height: 14) }
+                    if !short {
+                        Capsule().fill(Color.primary.opacity(0.14)).frame(width: 1, height: 14)
+                    }
                     if last {
                         item(short ? L("5 小时", "5 hr") : "5h", h?.remaining, quotaColor(h?.remaining, iris))
                         item(
@@ -381,31 +416,52 @@ struct Viewer: View {
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain)
                 .help(hint)
-            if showReattach {
-                Spacer(minLength: 0)
-                stripReattach
-            }
-        }.padding(.leading, short ? 5 : 7).padding(.trailing, showReattach ? 7 : (short ? 6 : 14)).frame(
-            width: (short ? 210 : 419) + (showReattach ? 30 : 0), height: 38, alignment: .leading)
+        }
+        .padding(.leading, short ? 5 : 7).padding(.trailing, short ? 6 : 14)
+        .frame(width: short ? 210 : 419, height: 38, alignment: .leading)
+        .liquidGlassSurface(in: Capsule(), interactive: true)
+
+        return Group {
+            #if compiler(>=6.2)
+                if #available(macOS 26.0, *) {
+                    GlassEffectContainer(spacing: 12) {
+                        HStack(spacing: 6) {
+                            mainPill
+                            if showReattach { stripReattachDroplet }
+                        }
+                    }
+                } else {
+                    HStack(spacing: 6) {
+                        mainPill
+                        if showReattach { stripReattachDroplet }
+                    }
+                }
+            #else
+                HStack(spacing: 6) {
+                    mainPill
+                    if showReattach { stripReattachDroplet }
+                }
+            #endif
+        }
     }
     var card: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 4) {
+        VStack(alignment: .leading, spacing: 11) {
+            HStack(spacing: 5) {
                 if !model.isStatusPanel { grip }
                 if model.isStatusPanel {
                     Button(action: model.toggle) {
-                        HStack(spacing: 4) {
-                            Image(systemName: "waveform.path.ecg").font(.system(size: 17, weight: .semibold))
+                        HStack(spacing: 5) {
+                            Image(systemName: "waveform.path.ecg").font(.system(size: 16, weight: .semibold))
                                 .foregroundStyle(mint)
-                            Text(L("Codex 用量", "Codex Usage")).font(.system(size: 15, weight: .semibold))
+                            Text(L("Codex 用量", "Codex Usage")).font(.system(size: 14.5, weight: .semibold))
                             Spacer()
                         }.frame(height: 30).contentShape(Rectangle())
                     }.buttonStyle(.plain).help(L("收起", "Collapse"))
                 } else {
-                    HStack(spacing: 4) {
-                        Image(systemName: "waveform.path.ecg").font(.system(size: 17, weight: .semibold))
+                    HStack(spacing: 5) {
+                        Image(systemName: "waveform.path.ecg").font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(mint)
-                        Text(L("Codex 用量", "Codex Usage")).font(.system(size: 15, weight: .semibold))
+                        Text(L("Codex 用量", "Codex Usage")).font(.system(size: 14.5, weight: .semibold))
                         Spacer()
                     }.frame(height: 30).contentShape(Rectangle())
                         .help(
@@ -414,25 +470,27 @@ struct Viewer: View {
                                 : L("拖动移动", "Drag to move"))
                 }
                 if !model.isStatusPanel && model.detached {
-                    icon("arrow.up.right", L("恢复贴靠右上角", "Reattach to top-right"), model.reattach)
+                    icon("arrow.up.right", L("恢复贴靠右上角", "Reattach to top-right"), mint, model.reattach)
                 }
-                icon("ellipsis.circle", L("设置", "Settings"), model.options)
-                icon("chevron.up", L("收起", "Collapse"), model.toggle)
-                if !model.isStatusPanel { icon("xmark", L("隐藏悬浮窗", "Hide overlay"), model.hide) }
+                icon("ellipsis", L("设置", "Settings"), nil, model.options)
+                icon("chevron.up", L("收起", "Collapse"), nil, model.toggle)
+                if !model.isStatusPanel { icon("xmark", L("隐藏悬浮窗", "Hide overlay"), nil, model.hide) }
             }
             Button(action: model.pick) {
                 HStack(spacing: 6) {
                     Image(systemName: r.mode == L("已锁定", "Pinned") ? "pin.fill" : "bubble.left")
-                        .foregroundStyle(
-                            .secondary)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
                     Text(r.chat?.title ?? L("选择对话", "Choose session")).lineLimit(1)
                     Spacer()
                     Text(r.mode).font(.system(size: 11)).foregroundStyle(.secondary)
-                    Image(systemName: "chevron.down").font(.system(size: 10)).foregroundStyle(.secondary)
-                }.padding(.horizontal, 10).frame(height: 32).background(
-                    Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 9))
+                    Image(systemName: "chevron.down").font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 12).frame(height: 32)
+                .glassWell(in: Capsule())
             }.buttonStyle(.plain).help(L("选择会话或恢复自动跟随", "Pin a session or follow the active window"))
-            HStack(spacing: 18) {
+            HStack(spacing: 10) {
                 Tile(
                     label: L("上下文占用", "Context used"), value: s?.occupancy, tint: contextColor(s?.occupancy),
                     sub: s.map { units($0.context) + " / " + units($0.window) }
@@ -444,7 +502,6 @@ struct Viewer: View {
                         "最近一次请求的总 Token 数 ÷ 实际上下文窗口。压缩和待发消息可能造成差异。",
                         "Latest total tokens divided by the effective context window. Compaction and pending messages may change this estimate."
                     ))
-                Divider().frame(height: 91)
                 Tile(
                     label: L("缓存命中率", "Cache hit rate"), value: s?.rate, tint: sky,
                     sub: s.map { ($0.cached < 0 ? "—" : units($0.cached)) + " / " + units($0.input) }
@@ -452,38 +509,43 @@ struct Viewer: View {
                 )
                 .help(L("最近一次请求的缓存输入 ÷ 全部输入", "Cached input divided by total input for the last request"))
             }
-            Divider()
-            HStack {
-                Text(L("账号剩余额度", "Remaining limits")).fontWeight(.semibold)
-                Spacer()
-                Text(L("回传 ", "Updated ") + dateText([h?.at, w?.at].compactMap { $0 }.max())).foregroundStyle(
-                    .secondary
-                )
-                .font(.system(size: 11))
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text(L("账号剩余额度", "Remaining limits")).font(.system(size: 12.5, weight: .semibold))
+                    Spacer()
+                    Text(L("回传 ", "Updated ") + dateText([h?.at, w?.at].compactMap { $0 }.max()))
+                        .foregroundStyle(.secondary)
+                        .font(.system(size: 11))
+                }
+                LimitLine(name: L("5 小时", "5 hr"), q: h, tint: iris)
+                LimitLine(name: L("每周", "Week"), q: w, tint: gold)
             }
-            LimitLine(name: L("5 小时", "5 hr"), q: h, tint: iris)
-            LimitLine(name: L("每周", "Week"), q: w, tint: gold)
-            Divider()
+            .padding(.horizontal, 13).padding(.vertical, 11)
+            .glassWell(cornerRadius: 16)
             Trend(report: r, mode: model.chart, select: model.selectChart).id(r.chat?.id)
-            Divider()
-            HStack(spacing: 5) {
-                Circle().fill(s == nil ? gold : mint).frame(width: 6, height: 6)
+                .padding(.horizontal, 13).padding(.vertical, 11)
+                .glassWell(cornerRadius: 16)
+            HStack(spacing: 6) {
+                let statusColor = s == nil ? gold : mint
+                Circle().fill(statusColor).frame(width: 6.5, height: 6.5)
+                    .shadow(color: statusColor.opacity(0.6), radius: 3)
                 Text(
                     r.error
                         ?? (r.compacted
                             ? L("压缩后等待请求", "Context compacted")
                             : (r.chat?.model.uppercased() ?? L("等待数据", "Waiting for data")))
-                ).lineLimit(
-                    1)
+                ).lineLimit(1)
                 Spacer()
                 Text(L("请求 ", "Request ") + dateText(s?.at))
             }.font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-        }.padding(.horizontal, 18).padding(.vertical, 14).frame(width: 350)
+                .padding(.horizontal, 4)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 14).frame(width: 350)
+        .liquidGlassSurface(in: RoundedRectangle(cornerRadius: 24, style: .continuous), interactive: false)
     }
     var body: some View {
         Group { if model.compact { strip } else { card } }
             .font(.system(size: 13)).fixedSize()
-            .background { if !hasGlassBacking { GlassBackground() } }
             .contextMenu {
                 if model.isStatusPanel {
                     Button(L("选择会话", "Choose session"), action: model.pick)
@@ -512,25 +574,78 @@ struct Viewer: View {
     }
 }
 
-/// The system controls light/dark appearance and Reduce Transparency.
-struct GlassBackground: View {
+/// Native macOS 26+ Regular Liquid Glass with graceful Material fallback on macOS 14–15.
+private struct LiquidGlassModifier<S: InsettableShape>: ViewModifier {
+    let shape: S
+    let interactive: Bool
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorScheme) private var scheme
 
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 19, style: .continuous)
+    func body(content: Content) -> some View {
         #if compiler(>=6.2)
             if #available(macOS 26.0, *), !reduceTransparency {
-                // Keep the contrast layer under the content so text stays opaque.
-                Color.clear.glassEffect(.clear, in: shape)
-                    .overlay(shape.fill(scheme == .dark ? Color.black.opacity(0.55) : Color.white.opacity(0.62))
-                        .padding(1))
-                    .allowsHitTesting(false)
+                content
+                    .background {
+                        Color.clear
+                            .glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
+                            .allowsHitTesting(false)
+                    }
             } else {
-                Color.clear.background(reduceTransparency ? Material.regular : Material.thin, in: shape)
+                fallback(content)
             }
         #else
-            Color.clear.background(reduceTransparency ? Material.regular : Material.thin, in: shape)
+            fallback(content)
         #endif
+    }
+
+    private func fallback(_ content: Content) -> some View {
+        content
+            .background(reduceTransparency ? Material.regular : Material.ultraThin, in: shape)
+            .overlay(
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(scheme == .dark ? 0.24 : 0.72),
+                            Color.white.opacity(scheme == .dark ? 0.05 : 0.16),
+                            Color.white.opacity(scheme == .dark ? 0.12 : 0.35),
+                        ],
+                        startPoint: .topLeading, endPoint: .bottomTrailing),
+                    lineWidth: 0.6
+                ).allowsHitTesting(false))
+    }
+}
+
+private struct GlassWellModifier<S: InsettableShape>: ViewModifier {
+    let shape: S
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content
+            .background(
+                shape.fill(Color.primary.opacity(scheme == .dark ? 0.06 : 0.042))
+            )
+            .overlay(
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(scheme == .dark ? 0.16 : 0.65),
+                            Color.white.opacity(scheme == .dark ? 0.03 : 0.12),
+                            Color.white.opacity(scheme == .dark ? 0.08 : 0.24),
+                        ],
+                        startPoint: .topLeading, endPoint: .bottomTrailing),
+                    lineWidth: 0.5
+                ).allowsHitTesting(false))
+    }
+}
+
+extension View {
+    func liquidGlassSurface<S: InsettableShape>(in shape: S, interactive: Bool = false) -> some View {
+        modifier(LiquidGlassModifier(shape: shape, interactive: interactive))
+    }
+    func glassWell<S: InsettableShape>(in shape: S) -> some View {
+        modifier(GlassWellModifier(shape: shape))
+    }
+    func glassWell(cornerRadius: CGFloat) -> some View {
+        glassWell(in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
     }
 }

@@ -37,7 +37,7 @@ final class StatusPanel {
         window.hidesOnDeactivate = false
         window.backgroundColor = .clear
         window.isOpaque = false
-        window.hasShadow = true
+        window.hasShadow = false
         window.isReleasedWhenClosed = false
         window.title = "Codex Usage · Menu"
         content.wantsLayer = true
