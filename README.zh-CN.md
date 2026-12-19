@@ -1,0 +1,180 @@
+<div align="center">
+
+<img src="docs/assets/app-icon.png" alt="Codex Context Viewer 应用图标" width="96" height="96" />
+
+# Codex Context Viewer
+
+**专为 macOS 打造的 ChatGPT / Codex 原生悬浮用量监测工具**<br/>
+紧贴窗口实时查看上下文占用、缓存命中率、5 小时 / 每周剩余额度与单次请求 Token 趋势——纯本地只读、零依赖、完全离线。
+
+<p>
+  <a href="README.md">English</a> · <strong>简体中文</strong> · <a href="https://lemon-mmz.github.io/CodexContextViewer/">✨ 在线交互演示</a>
+</p>
+
+<p>
+  <img src="https://img.shields.io/badge/macOS-14%2B-0A0E17?style=flat-square&logo=apple&logoColor=white" alt="macOS 14+" />
+  <img src="https://img.shields.io/badge/Swift-原生%20SwiftUI%20%2B%20AppKit-F05138?style=flat-square&logo=swift&logoColor=white" alt="原生 SwiftUI + AppKit" />
+  <img src="https://img.shields.io/badge/第三方依赖-0-10B981?style=flat-square" alt="零依赖" />
+  <img src="https://img.shields.io/badge/联网行为-完全离线-3B82F6?style=flat-square" alt="完全离线" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/开源协议-GPL--3.0-8B7BF7?style=flat-square" alt="GPL-3.0 协议" /></a>
+</p>
+
+<br/>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/zh/strip-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/zh/strip-light.png" />
+  <img alt="Codex Context Viewer 完整悬浮条" src="docs/zh/strip-light.png" width="440" />
+</picture>
+
+<br/><br/>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/zh/panel-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/zh/panel-light.png" />
+  <img alt="Codex Context Viewer 展开详情面板" src="docs/zh/panel-dark.png" width="360" />
+</picture>
+
+<p><sub><em>所有截图均使用模拟会话与示例数据渲染。本项目由社区独立开发，与 OpenAI 无隶属关系。</em></sub></p>
+
+</div>
+
+---
+
+## 为什么做这个工具？
+
+在长对话里深度使用 Codex 时，常常会遇到几个痛点：不知道上下文什么时候快满、看不出缓存到底省了多少 Token、也不清楚 5 小时和每周额度还剩多少。
+
+**Codex Context Viewer** 采用纯原生 SwiftUI 与 AppKit 编写，独立运行、不修改 ChatGPT 安装包、不发送任何网络请求，在窗口旁提供一条如系统原生组件般顺滑的悬浮用量条。
+
+### 三种自适应视图
+
+| 紧凑短条（上下文与缓存） | 紧凑短条（剩余额度） | 近 7 天用量趋势 |
+| :---: | :---: | :---: |
+| <img src="docs/zh/short-session-dark.png" alt="短条显示上下文和缓存" width="210" /> | <img src="docs/zh/short-quotas-dark.png" alt="短条显示 5 小时和周剩余额度" width="210" /> | <img src="docs/zh/days-dark.png" alt="近 7 天柱状图" width="240" /> |
+| 随时掌握当前会话上下文与缓存效率 | 实时紧盯 5 小时与每周剩余额度 | 汇总近 7 天本地主会话 Token 总量 |
+
+---
+
+## 核心特性
+
+- **显示器刷新率同步跟随** — 自动贴靠前台 ChatGPT / Codex 窗口右上角，通过显示器刷新回调平滑跟随移动与缩放；在调度中心、全屏切换和最小化过渡期间自动暂停跟随，避免闪烁跳动。
+- **单窗口丝滑变形** — 短条、完整浮条与详情面板在同一原生窗口内平滑伸缩与渐变过渡，并完整遵循系统「减少动态效果」设置。
+- **多维度 Token 图表** — 支持切换 **「新增用量」**（未命中缓存输入 + 输出）、**「请求总量」**（最近 24 次请求）与 **「近 7 天」**，鼠标悬停柱状图或额度条即可查看精确数值与重置时间。
+- **智能会话匹配与锁定** — 自动根据前台窗口标题匹配对应会话（不可用时依次回退至桌面日志与最近活跃主会话），也可点击会话名手动锁定。
+- **中英双语自适应** — 自动跟随 macOS 应用语言偏好切换中文 / 英文界面。
+- **100% 本地只读、隐私透明** — 仅只读访问本机 `~/.codex` 与桌面日志，绝不触碰登录凭据，绝不向网络发送任何数据。
+
+---
+
+## 快速开始
+
+### 环境要求
+- **macOS 14.0 (Sonoma)** 或以上版本（已在 Apple Silicon 上测试通过）
+- **Swift 编译器与 macOS SDK**（安装 Xcode 或运行 `xcode-select --install` 安装命令行工具）
+- *（可选）* **zstd**（`brew install zstd`），用于读取压缩的旧会话归档记录
+
+### 编译与运行
+
+```sh
+git clone https://github.com/Lemon-MMz/CodexContextViewer.git
+cd CodexContextViewer
+./build.sh
+open "build/Codex Context Viewer.app"
+```
+
+> **使用提示**：如需长期使用，可将生成的 `build/Codex Context Viewer.app` 拖入个人「应用程序」（`~/Applications`）文件夹启动。应用常驻菜单栏，默认仅在 ChatGPT 位于前台时自动显示悬浮条。
+>
+> *说明：本地构建采用临时签名（`codesign --sign -`），未经过 Apple 公证。*
+
+---
+
+## 交互与操作指南
+
+| 操作 | 效果 |
+| :--- | :--- |
+| **点击左侧四个点** | 在完整浮条 / 详情面板与 2 项指标短条间切换（按住拖动可移动位置） |
+| **右击浮条或菜单栏图标** | 在「短条保留」中选择左半（上下文与缓存）或右半（5 小时与周额度），以及设置常驻、菜单栏指标、外观、登录时启动等 |
+| **点击浮条指标或菜单栏图标** | 展开 / 收起详情面板，收起时自动还原之前的浮条长度 |
+| **从任意区域拖动（≥ 4 pt）** | 自由移动面板。松手时若与主窗口相交则按相对位置跟随；完全移出则固定在屏幕位置 |
+| **手动移动后双击任意位置** | 平滑归位至主窗口右上角，保持当前展开或折叠状态 |
+| **点击面板中的会话名** | 锁定当前会话，或切回自动跟随窗口 |
+| **切换「新增用量 / 请求总量 / 近 7 天」** | 切换图表维度（重启保留选择）；悬停柱体或额度条查看精确 Token 数与重置时间 |
+
+---
+
+## 隐私与安全承诺
+
+全部源码仅约 2,800 行纯 Swift，几分钟即可完整审计：
+
+- **只读本地数据**：仅只读访问 `~/.codex`（或环境变量 `CODEX_HOME`）下的 `state_N.sqlite`、会话文件及 `~/Library/Logs/com.openai.codex` 桌面日志。
+- **完全不联网**：不含任何网络请求代码，不会上传任何对话内容、标题或统计数据。
+- **不读取登录凭据**：绝不访问 `auth.json`、Cookie 或任何账号密钥。
+- **最小系统权限**：前台跟随时仅监听鼠标左键按下/拖动/松开事件；若已授予辅助功能权限，则订阅目标应用的窗口变化通知。无需录制屏幕，不记录键盘输入或鼠标轨迹。
+- **配置仅存本机**：显示偏好、浮条偏移位置和锁定会话 ID 仅保存在本机 `UserDefaults`。
+
+---
+
+<details>
+<summary><strong>数据口径与计算说明</strong></summary>
+
+<br/>
+
+- **上下文占用**：按最近一次请求的 `total_tokens / model_context_window` 估算。`80%` 与 `90%` 为本工具的提醒阈值（实际压缩时机由客户端决定）。上下文变化为相邻两次请求总量之差。
+- **请求柱状图**：最多展示最近 24 次请求（左早右晚），柱高按当前图表最大值线性缩放。蓝色代表输入，绿色代表输出，右上角显示两者之和。
+  - **新增用量**：仅计未命中缓存的输入 + 本次输出（缺少有效缓存记录时显示 `—`）。
+  - **请求总量**：计入全部输入（含缓存输入）与输出。
+- **缓存命中率**：单次请求的 `cached_input_tokens / input_tokens`（一条回复可能包含多次底层请求）。
+- **5 小时与周额度**：从本地 Codex 记录中分别按 300 分钟与 10,080 分钟窗口选取最新有效回传的剩余百分比；超过重置时间后等待新数据刷新。
+- **近 7 天统计**：按本地自然日统计未归档主会话的输入与输出总量（含重复缓存）。历史丢失、分叉、归档或缺少 `zstd` 会影响统计结果，请勿作为账单依据。
+
+</details>
+
+<details>
+<summary><strong>开发、测试与性能采样</strong></summary>
+
+<br/>
+
+```sh
+# 运行临时数据库、合成日志与窗口状态测试
+./test.sh
+
+# 性能基准测试（仅测读取与切换，不含界面绘制）
+./test.sh --benchmark
+
+# 读取本机真实会话的集成测试（需已有本地记录）
+./test.sh --integration
+
+# 编译并生成双语模拟演示截图至 ./build
+./build.sh
+BIN="build/Codex Context Viewer.app/Contents/MacOS/ContextViewer"
+"$BIN" --test --chinese
+"$BIN" --test --english
+
+# 交互窗口与动画验证（追加 --reduce-motion 可验证无动画模式）
+"$BIN" --window-test
+```
+
+重新生成应用图标：
+
+```sh
+swift Icon.swift && iconutil -c icns Viewer.iconset
+```
+
+使用 `libproc` 与 Mach 时间基准采样进程 CPU、物理内存、能耗估算与唤醒频率：
+
+```sh
+mkdir -p build
+clang -O2 tools/measure.c -o build/measure
+build/measure "$(pgrep -x ContextViewer | head -1)" 25
+```
+
+</details>
+
+---
+
+## 开源协议
+
+本项目采用 **GNU General Public License v3.0 (GPL-3.0)** 开源协议发布，详见 [LICENSE](LICENSE)。
+
+你可以在遵守 GPL-3.0 协议的前提下自由使用、学习、修改和分发本项目；如果你基于本项目修改并对外发布衍生软件，也必须同样以 GPL-3.0 协议完整公开源代码。

@@ -1,81 +1,180 @@
+<div align="center">
+
+<img src="docs/assets/app-icon.png" alt="Codex Context Viewer App Icon" width="96" height="96" />
+
 # Codex Context Viewer
 
-在 Mac 的 ChatGPT / Codex 窗口旁查看上下文、缓存命中率、5 小时和每周剩余额度。原生 SwiftUI 与 AppKit 应用，独立运行，不修改 ChatGPT 安装包。
+**A native macOS floating HUD & menu bar telemetry companion for ChatGPT / Codex.**<br/>
+Track context occupancy, cache hit rate, 5-hour & weekly remaining quotas, and per-request token usage — right beside your window, completely offline.
 
-<img alt="折叠条示例" src="docs/strip-light.png" width="419">
+<p>
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="https://lemon-mmz.github.io/CodexContextViewer/">✨ Live Interactive Demo</a>
+</p>
 
-<img alt="短条显示上下文和缓存" src="docs/short-session-dark.png" width="210"> <img alt="短条显示 5 小时和周剩余额度" src="docs/short-quotas-dark.png" width="210">
+<p>
+  <img src="https://img.shields.io/badge/macOS-14%2B-0A0E17?style=flat-square&logo=apple&logoColor=white" alt="macOS 14+" />
+  <img src="https://img.shields.io/badge/Swift-Native%20SwiftUI%20%2B%20AppKit-F05138?style=flat-square&logo=swift&logoColor=white" alt="Native SwiftUI + AppKit" />
+  <img src="https://img.shields.io/badge/Dependencies-Zero-10B981?style=flat-square" alt="Zero Dependencies" />
+  <img src="https://img.shields.io/badge/Network-100%25%20Offline-3B82F6?style=flat-square" alt="100% Offline" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-8B7BF7?style=flat-square" alt="License: GPL-3.0" /></a>
+</p>
 
-<img alt="展开面板示例" src="docs/panel-dark.png" width="350">
+<br/>
 
-截图使用模拟会话和示例数据。此项目由社区独立开发，与 OpenAI 无隶属关系。
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/en/strip-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/en/strip-light.png" />
+  <img alt="Codex Context Viewer Full Floating Strip" src="docs/en/strip-light.png" width="440" />
+</picture>
 
-## 运行
+<br/><br/>
 
-需要 macOS 14 或以上版本、Swift 编译器和 macOS SDK。已在 Apple Silicon、macOS 27.3 和 Apple Command Line Tools 的 Swift 6.4.4 上测试。应用按本机架构编译，只有本地临时签名，未做 Apple 公证。读取压缩的旧记录还需要 zstd，程序会查找 Homebrew 和系统常见安装路径。
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/en/panel-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/en/panel-light.png" />
+  <img alt="Codex Context Viewer Expanded Panel" src="docs/en/panel-dark.png" width="360" />
+</picture>
 
-在项目目录执行以下命令。
+<p><sub><em>All screenshots are rendered with deterministic demo data. Community-built and unaffiliated with OpenAI.</em></sub></p>
+
+</div>
+
+---
+
+## Why Codex Context Viewer?
+
+Working in long Codex sessions means constantly guessing when context compaction will hit, whether prompt caching is actually saving tokens, or how close you are to the 5-hour and weekly rate limits.
+
+**Codex Context Viewer** attaches a featherweight, display-synced floating strip directly to your ChatGPT / Codex window — built in pure SwiftUI & AppKit with zero third-party frameworks, zero network calls, and zero modification to the ChatGPT app bundle.
+
+### Three Adaptive Views
+
+| Compact Half-Strip (Session) | Compact Half-Strip (Quotas) | 7-Day Usage Breakdown |
+| :---: | :---: | :---: |
+| <img src="docs/en/short-session-dark.png" alt="Short Strip Session" width="210" /> | <img src="docs/en/short-quotas-dark.png" alt="Short Strip Quotas" width="210" /> | <img src="docs/en/days-dark.png" alt="7-Day Chart" width="240" /> |
+| Context % & Cache hit rate at a glance | 5-hour & Weekly remaining quota | Rolling 7-day local token totals |
+
+---
+
+## Highlights
+
+- **Display-Synced Window Following** — Snaps to the top-right of the active ChatGPT / Codex window and tracks movement/resizing smoothly via display refresh callbacks, automatically pausing during Mission Control, full-screen transitions, and minimize animations.
+- **Fluid Morphing Strip & Panel** — Seamlessly morphs inside a single native window between a half-width pill, a 4-metric floating strip, and a detailed telemetry panel. Respects macOS **Reduce Motion**.
+- **Per-Request & 7-Day Charts** — Inspect the last 24 requests in **Fresh** (uncached input + output) or **Total** mode, or switch to **7 days**; hover any bar for exact token counts, cache hit rate, and context delta.
+- **Smart Session Matching & Locking** — Automatically follows the active window title (with desktop log and recent-session fallbacks), or click the session title to lock onto any thread.
+- **Native Bilingual Support** — Automatically adapts to macOS per-app language preferences (`English` / `简体中文`).
+- **100% Local & Read-Only** — Reads only local `~/.codex` session records and desktop logs. Never touches credentials, never alters the ChatGPT binary, and never sends a single byte over the network.
+
+---
+
+## Quick Start
+
+### Requirements
+- **macOS 14.0 (Sonoma)** or later (tested on Apple Silicon)
+- **Swift compiler & macOS SDK** (Xcode or Apple Command Line Tools: `xcode-select --install`)
+- *(Optional)* **zstd** (`brew install zstd`) to read compressed archived sessions
+
+### Build & Run
 
 ```sh
+git clone https://github.com/Lemon-MMz/CodexContextViewer.git
+cd CodexContextViewer
 ./build.sh
 open "build/Codex Context Viewer.app"
 ```
 
-长期使用可以把生成的应用移到个人「应用程序」文件夹，再从那里启动。应用出现在菜单栏，默认只在 ChatGPT 位于前台时显示悬浮条。
+> **Tip:** To keep it permanently, drag `build/Codex Context Viewer.app` into `~/Applications` and launch it from there. The app runs as a menu bar utility and shows the floating strip automatically whenever ChatGPT is frontmost.
+>
+> *Note: Local builds are ad-hoc signed (`codesign --sign -`) and not Apple-notarized.*
 
-## 使用
+---
 
-| 操作 | 结果 |
-| --- | --- |
-| 点击左侧四个点 | 从完整浮条或详情面板缩短到两项指标，再点一次恢复四项。按住四个点仍可拖动 |
-| 右击浮条或菜单栏图标，或点击面板的更多按钮 | 在「短条保留」中选左半（上下文和缓存）或右半（5 小时和周剩余额度）。默认左半，重启保留选择 |
-| 点击浮条中的指标或菜单栏波形图标 | 展开详情面板，收起时保留先前的浮条长度 |
-| 手动移动后双击浮条或面板任意位置 | 恢复贴靠主窗口右上角，保持当前展开或折叠状态，并清除上次保存的偏移 |
-| 从按钮、数字、图表或空白区域拖动 | 移动面板。移动达到 4 个屏幕点时取消点击，松手记住位置 |
-| 拖到与主窗口相交的位置 | 按相对位置跟随主窗口移动和缩放。完全移出可固定到屏幕位置 |
-| 点击面板中的会话名 | 锁定会话或恢复自动选择 |
-| 选择「新增用量」「请求总量」「近 7 天」 | 切换图表，重启保留选择 |
-| 鼠标悬停在柱状图上 | 查看该次请求或当天的 Token 数；移开后回到最新一柱 |
-| 悬停在额度进度条上 | 查看回传和重置时间 |
-| 右击菜单栏图标，或点击面板右上方的更多按钮 | 选择常驻、菜单栏指标、外观、登录时启动、恢复贴靠或退出 |
+## Gestures & Controls
 
-短条、完整条和详情面板使用同一窗口内的圆角伸缩和渐变，双击归位使用平滑移动。图表切换使用 SwiftUI 动画，菜单沿用 macOS 原生交互。开启系统「减少动态效果」时，这些过渡会跳过。
+| Action | Behavior |
+| :--- | :--- |
+| **Click the 4-dot grip** | Collapse between the full strip / panel and the compact 2-metric half-strip (hold & drag to move) |
+| **Right-click strip / menu bar icon** | Choose which pair the compact strip keeps (**Context & Cache** or **5 hr & Week**), pin always-on-top, pick menu bar metric, switch appearance, or enable launch at login |
+| **Click any metric or menu bar icon** | Expand / collapse the detailed telemetry panel while remembering your strip width |
+| **Drag anywhere (≥ 4 pt)** | Reposition freely. Drop overlapping the host window to follow relatively; drop outside to pin to screen coordinates |
+| **Double-click after manual move** | Smoothly glide back to the top-right anchor of the host window without changing expansion state |
+| **Click the session title** | Lock onto a specific session or switch back to automatic window following |
+| **Switch `Fresh` / `Total` / `7 days`** | Toggle chart modes (persisted across restarts); hover bars or quota bars for exact numbers and reset timestamps |
 
-窗口移动时通过显示器的刷新回调更新位置。系统调度中心、全屏切换和最小化动画会产生临时坐标。程序识别过渡后暂停跟随，等主窗口稳定后再显示。这个判断依赖系统窗口元数据，可能随 macOS 版本变化。对话和窗口是两个独立选择，锁定会话只影响统计内容。
+---
 
-## 数据口径
+## Privacy & Security
 
-- 上下文按最近一次请求的 `total_tokens / model_context_window` 估算。80% 和 90% 为本工具的提醒阈值。实际压缩时机由客户端决定。上下文变化是相邻两次请求总量的差。
-- 请求图最多显示最近 24 次请求，左早右晚。柱高按当前图表的最大值线性缩放。蓝色为输入，绿色为输出，右上角显示两者之和。默认「新增用量」只计未命中缓存的输入和本次输出，缺少有效缓存记录时显示短横线。「请求总量」计入所有输入和输出，缓存输入已经包含在输入里。这两项都不能直接换算订阅额度。
-- 缓存命中率等于单次 `cached_input_tokens / input_tokens`。一个回答可能包含多次请求。
-- 5 小时和周额度显示从本地 Codex 记录取得的剩余百分比，分别按 300 和 10080 分钟窗口选择最新有效回传。超过重置时间会等待新数据。切换账号后可能仍显示上一账号的快照。
-- 近 7 天按本地日期统计未归档主会话的输入与输出，含重复缓存。历史丢失、分叉、归档或缺少解压工具会影响合计。请勿将此值作为账单依据。
+We designed this tool so you can audit every line of code in minutes (~2,800 lines of plain Swift):
 
-## 隐私与兼容性
+- **Read-only local access**: Inspects `state_N.sqlite`, session JSONL files under `~/.codex` (or `$CODEX_HOME`), and `~/Library/Logs/com.openai.codex`.
+- **Zero network activity**: Contains no networking code and never transmits telemetry, prompts, or usage statistics.
+- **No credential access**: Never reads `auth.json`, cookies, or login tokens.
+- **Minimal system hooks**: Listens for left-mouse drag events only while following a foreground window, and optionally observes Accessibility window notifications when granted. No screen recording, no keystroke logging, and no saved cursor history.
+- **Local preferences only**: Strip position, display preferences, and locked session IDs are stored solely in your local `UserDefaults`.
 
-- 只读访问 Codex 的 `state_N.sqlite`、会话文件和本机 ChatGPT 桌面日志。默认目录为 `~/.codex`，亦可通过进程环境变量 `CODEX_HOME` 指定。桌面端需要生成相应的本地记录。
-- 读取窗口列表，按前台 ChatGPT 窗口标题匹配会话。若标题不可用或有重名，依次尝试桌面日志中的会话标识、最近活跃主会话。多窗口或跨账号使用时请核对标题，必要时手动锁定。
-- 前台跟随时监听鼠标左键按下、拖动和松开事件。若已有辅助功能权限，还会订阅目标应用的窗口通知。无需录制屏幕，不保存鼠标轨迹或键盘输入。
-- 不主动读取登录凭据，不向网络发送数据。显示偏好、浮条位置和锁定的会话标识保存在本机 UserDefaults 中。展示真实数据的截屏可能包含会话标题和额度，分享前请检查。
+---
 
-## 开发与验证
+<details>
+<summary><strong>Metrics & Calculation Methodology</strong></summary>
+
+<br/>
+
+- **Context occupancy**: Estimated from the latest request as `total_tokens / model_context_window`. Warning highlights trigger at `80%` and `90%` (actual compaction timing is determined by the client). Context delta shows the difference between consecutive requests.
+- **Request chart**: Displays up to the latest 24 requests (oldest on the left, newest on the right), scaled linearly to the chart maximum. Blue represents input tokens and green represents output tokens.
+  - **Fresh**: Uncached input tokens + output tokens (shows `—` if valid cache metrics are unavailable).
+  - **Total**: All input tokens (including cached) + output tokens.
+- **Cache hit rate**: `cached_input_tokens / input_tokens` per request (a single assistant reply may span multiple underlying requests).
+- **5 hr & Week quotas**: Remaining percentage parsed from the latest valid local Codex rate-limit snapshot matching 300-minute and 10,080-minute windows. After a reset timestamp passes, the gauge waits for a fresh snapshot.
+- **7 days**: Local-calendar daily totals of unarchived primary sessions (including cached input). Missing history, forks, archived threads, or missing `zstd` can affect totals — do not use as a billing invoice.
+
+</details>
+
+<details>
+<summary><strong>Development, Testing & Resource Profiling</strong></summary>
+
+<br/>
 
 ```sh
-./test.sh                         # 临时数据库、合成日志和窗口状态测试
-./test.sh --benchmark             # 仅测读取与切换，不含界面绘制
-./test.sh --integration           # 额外读取本机实际会话，需有本地记录
+# Run offline unit, synthetic log, and window-state tests
+./test.sh
+
+# Benchmark log parsing and thread switching (no UI rendering)
+./test.sh --benchmark
+
+# Integration test against real local Codex records
+./test.sh --integration
+
+# Build and generate deterministic demo screenshots into ./build
 ./build.sh
 BIN="build/Codex Context Viewer.app/Contents/MacOS/ContextViewer"
-"$BIN" --test                     # 在 build 中生成模拟截图
-"$BIN" --window-test              # 短暂显示测试窗口，验证拖动、单双击、短条切换、图表和动画中断
+"$BIN" --test --english
+"$BIN" --test --chinese
+
+# Interactive window & animation verification (add --reduce-motion to test without animations)
+"$BIN" --window-test
 ```
 
-在窗口测试命令后附加 `--reduce-motion`，可以在不修改系统设置的情况下验证无动画模式。
+Regenerate the macOS app icon:
 
-图标可以用 `swift Icon.swift && iconutil -c icns Viewer.iconset` 重新生成。可选的进程采样工具使用 macOS 的 libproc 与 Mach 时间基准，输出单核 CPU、平均物理内存占用、进程能耗估算及中断唤醒频率。结果受硬件、系统和工作负载影响，不能代表整机耗电量。
+```sh
+swift Icon.swift && iconutil -c icns Viewer.iconset
+```
+
+Profile CPU, physical memory, energy estimate, and wakeups via `libproc` / Mach timebase:
 
 ```sh
 mkdir -p build
 clang -O2 tools/measure.c -o build/measure
 build/measure "$(pgrep -x ContextViewer | head -1)" 25
 ```
+
+</details>
+
+---
+
+## License
+
+This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see the [LICENSE](LICENSE) file for full details.
+
+You are free to use, study, modify, and redistribute this software under the terms of GPL-3.0. Any distributed modifications or derivative works must also be released under GPL-3.0 with full source code.
