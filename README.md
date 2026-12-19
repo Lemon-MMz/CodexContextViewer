@@ -26,6 +26,7 @@ open "build/Codex Context Viewer.app"
 | 操作 | 结果 |
 | --- | --- |
 | 点击浮条或菜单栏波形图标 | 展开或收起面板 |
+| 手动移动后双击浮条或面板任意位置 | 恢复贴靠主窗口右上角，保持当前展开或折叠状态，并清除上次保存的偏移 |
 | 从按钮、数字、图表或空白区域拖动 | 移动面板。移动达到 4 个屏幕点时取消点击，松手记住位置 |
 | 拖到与主窗口相交的位置 | 按相对位置跟随主窗口移动和缩放。完全移出可固定到屏幕位置 |
 | 点击面板中的会话名 | 锁定会话或恢复自动选择 |
@@ -58,7 +59,7 @@ open "build/Codex Context Viewer.app"
 ./build.sh
 BIN="build/Codex Context Viewer.app/Contents/MacOS/ContextViewer"
 "$BIN" --test                     # 在 build 中生成模拟截图
-"$BIN" --window-test              # 短暂显示测试窗口，验证拖动和点击
+"$BIN" --window-test              # 短暂显示测试窗口，验证拖动、单击及双击归位
 ```
 
 图标可以用 `swift Icon.swift && iconutil -c icns Viewer.iconset` 重新生成。可选的进程采样工具使用 macOS 的 libproc 与 Mach 时间基准，输出单核 CPU、平均物理内存占用、进程能耗估算及中断唤醒频率。结果受硬件、系统和工作负载影响，不能代表整机耗电量。

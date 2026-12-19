@@ -52,11 +52,48 @@ extension App {
         }
         print("drag tests passed", positions.count)
     }
-    func sendMouse(_ type: NSEvent.EventType, _ pt: CGPoint) {
+    func testReattach() {
+        let start = panel.frame
+        let compact = model.compact
+        let spots =
+            compact
+            ? [CGPoint(x: 108, y: 18), CGPoint(x: 15, y: 18)]
+            : [
+                CGPoint(x: 105, y: 220), CGPoint(x: 320, y: start.height - 28),
+                CGPoint(x: 120, y: start.height - 64),
+            ]
+        for spot in spots {
+            sendMouse(.leftMouseDown, spot)
+            sendMouse(.leftMouseDragged, CGPoint(x: spot.x - 74, y: spot.y - 27))
+            sendMouse(.leftMouseUp, spot)
+            precondition(point != nil && panel.frame != start)
+            testClick(spot)
+            precondition(panel.frame != start && model.compact == compact)
+            sendMouse(.leftMouseDown, spot, count: 2)
+            sendMouse(.leftMouseUp, spot, count: 2)
+            precondition(
+                point == nil && fraction == nil && panel.frame == start && model.compact == compact
+                    && panel.isVisible)
+        }
+        // Dragging on the second press must win over reattachment.
+        let spot = spots[0]
+        sendMouse(.leftMouseDown, spot)
+        sendMouse(.leftMouseDragged, CGPoint(x: spot.x - 74, y: spot.y - 27))
+        sendMouse(.leftMouseUp, spot)
+        testClick(spot)
+        sendMouse(.leftMouseDown, spot, count: 2)
+        sendMouse(.leftMouseDragged, CGPoint(x: spot.x - 24, y: spot.y), count: 2)
+        sendMouse(.leftMouseUp, spot, count: 2)
+        precondition(point != nil && panel.frame.minX < start.minX - 90 && model.compact == compact)
+        restoreAnchor()
+        print("double-click and second-press drag passed", spots.count)
+    }
+    func sendMouse(_ type: NSEvent.EventType, _ pt: CGPoint, count: Int = 1) {
         panel.sendEvent(
             NSEvent.mouseEvent(
                 with: type, location: pt, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: panel.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!)
+                windowNumber: panel.windowNumber, context: nil, eventNumber: 1, clickCount: count, pressure: 1
+            )!)
     }
     func testClick(_ pt: CGPoint) {
         sendMouse(.leftMouseDown, pt)

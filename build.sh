@@ -9,8 +9,8 @@ cat > "$dest/Info.plist" <<'PLIST'
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>Codex Context Viewer</string>
 <key>CFBundleIdentifier</key><string>local.contextviewer.CodexContextViewer</string>
-<key>CFBundleVersion</key><string>3</string>
-<key>CFBundleShortVersionString</key><string>1.2</string>
+<key>CFBundleVersion</key><string>4</string>
+<key>CFBundleShortVersionString</key><string>1.2.1</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleExecutable</key><string>ContextViewer</string>
 <key>CFBundleIconFile</key><string>Viewer.icns</string>

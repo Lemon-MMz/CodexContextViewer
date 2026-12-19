@@ -199,7 +199,7 @@ struct Viewer: View {
     }
     var grip: some View {
         Image(systemName: "circle.grid.2x2.fill").font(.system(size: 11)).foregroundStyle(.secondary)
-            .frame(width: 21, height: 30).contentShape(Rectangle()).help("按住悬浮窗任意位置拖动")
+            .frame(width: 21, height: 30).contentShape(Rectangle()).help("按住任意位置拖动，双击恢复贴靠")
     }
     var strip: some View {
         HStack(spacing: 7) {
@@ -215,7 +215,7 @@ struct Viewer: View {
                         .secondary)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain)
-                .help((r.chat?.title ?? "等待会话") + " · " + r.mode + "\n上下文占用、缓存命中率、5 小时剩余、周剩余\n点击展开")
+                .help((r.chat?.title ?? "等待会话") + " · " + r.mode + "\n上下文占用、缓存命中率、5 小时剩余、周剩余\n单击展开，双击恢复贴靠")
         }.padding(.leading, 7).padding(.trailing, 14).frame(height: 38)
     }
     var card: some View {

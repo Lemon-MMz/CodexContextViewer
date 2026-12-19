@@ -6,6 +6,42 @@ let prefs = UserDefaults.standard
 class FloatPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     var didMovePanel: ((CGPoint) -> Void)?
+    var canReattach: () -> Bool = { false }
+    var reattach: () -> Void = {}
+    private var pendingClick: (down: NSEvent, up: NSEvent)?
+    private var clickTimer: Timer?
+    private var secondPress = false
+
+    func cancelPendingClick() {
+        clickTimer?.invalidate()
+        clickTimer = nil
+        pendingClick = nil
+        secondPress = false
+    }
+
+    private func deliverClick(_ down: NSEvent, _ up: NSEvent) {
+        // Keep mouse-up available to AppKit controls that track synchronously.
+        NSApp.postEvent(up, atStart: true)
+        super.sendEvent(down)
+    }
+
+    private func waitForSecondClick(_ down: NSEvent, _ up: NSEvent) {
+        let interval = NSEvent.doubleClickInterval - max(0, up.timestamp - down.timestamp)
+        guard interval > 0 else {
+            deliverClick(down, up)
+            return
+        }
+        pendingClick = (down, up)
+        let timer = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
+            guard let self, let click = self.pendingClick else { return }
+            self.cancelPendingClick()
+            guard self.isVisible, self.press == nil else { return }
+            self.deliverClick(click.down, click.up)
+        }
+        clickTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
     private var press: NSEvent?
     private var start = CGPoint.zero
     private var original = CGPoint.zero
@@ -17,8 +53,11 @@ class FloatPanel: NSPanel {
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
         case .leftMouseDown:
+            let isDouble = pendingClick != nil && event.clickCount >= 2
+            cancelPendingClick()
             press = nil
             guard !event.modifierFlags.contains(.control) else { break }
+            secondPress = isDouble
             press = event
             start = convertPoint(toScreen: event.locationInWindow)
             original = frame.origin
@@ -43,13 +82,21 @@ class FloatPanel: NSPanel {
             press = nil
             if moving {
                 moving = false
+                secondPress = false
                 didMovePanel?(CGPoint(x: frame.maxX, y: frame.maxY))
+            } else if secondPress {
+                secondPress = false
+                reattach()
+            } else if canReattach() {
+                // Only a manually positioned panel needs to distinguish single
+                // clicks from reattachment. Dragging never waits for the timer.
+                waitForSecondClick(down, event)
             } else {
-                // Keep mouse-up available to AppKit controls that track synchronously.
-                NSApp.postEvent(event, atStart: true)
-                super.sendEvent(down)
+                deliverClick(down, event)
             }
             return
+        case .rightMouseDown, .otherMouseDown:
+            cancelPendingClick()
         default: break
         }
         super.sendEvent(event)
@@ -102,6 +149,8 @@ final class App: NSObject, NSApplicationDelegate {
             guard let self else { return }
             self.remember(end)
         }
+        panel.canReattach = { [weak self] in self?.point != nil || self?.fraction != nil }
+        panel.reattach = { [weak self] in self?.restoreAnchor() }
         panel.contentView = host
         if let value = prefs.string(forKey: "position") { point = NSPointFromString(value) }
         if testing {
@@ -113,6 +162,7 @@ final class App: NSObject, NSApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [self] in
                 print("compact", panel.isVisible, panel.frame, model.report.mode)
                 testDrag()
+                testReattach()
                 testClick(CGPoint(x: 108, y: 18))
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [self] in
                     position()
@@ -120,6 +170,7 @@ final class App: NSObject, NSApplicationDelegate {
                     let ok = panel.frame.height > 400 && panel.frame.width >= 349
                     precondition(!model.compact && ok)
                     testDrag()
+                    testReattach()
                     testClick(CGPoint(x: 299, y: panel.frame.height - 29))
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [self] in
                         position()
@@ -161,12 +212,28 @@ final class App: NSObject, NSApplicationDelegate {
             "Codex · " + (r.chat?.title ?? "等待会话") + "\n上下文 " + context + "   缓存命中 " + cache + "\n5 小时剩余 " + h
             + "   本周剩余 " + w + "\n左击展开，右击设置"
     }
+    func restoreAnchor() {
+        panel.cancelPendingClick()
+        point = nil
+        fraction = nil
+        didCheckLegacyPoint = true
+        if !testing {
+            prefs.removeObject(forKey: "position")
+            prefs.removeObject(forKey: "anchorFraction")
+            if foreground {
+                lastFullProbe = 0
+                sample()
+            }
+        }
+        position()
+    }
     func setHide(_ flag: Bool) {
         hidden = flag
         prefs.set(flag, forKey: "hidden")
         refreshFocus()
     }
     func toggle() {
+        panel.cancelPendingClick()
         model.compact.toggle()
         if !testing { prefs.set(!model.compact, forKey: "expanded") }
         if model.compact {
@@ -196,6 +263,7 @@ final class App: NSObject, NSApplicationDelegate {
         }
     }
     func menu(_ sessions: Bool, fromBar: Bool = false) {
+        panel.cancelPendingClick()
         let m = NSMenu()
         func add(_ title: String, _ id: String, _ on: Bool = false) {
             let i = m.addItem(withTitle: title, action: #selector(act(_:)), keyEquivalent: "")
@@ -242,12 +310,7 @@ final class App: NSObject, NSApplicationDelegate {
             always.toggle()
             prefs.set(always, forKey: "always")
             inspectUntil = .distantPast
-        case "reset":
-            point = nil
-            fraction = nil
-            prefs.removeObject(forKey: "position")
-            prefs.removeObject(forKey: "anchorFraction")
-            position()
+        case "reset": restoreAnchor()
         case "toggle": if hidden { showCard() } else { toggle() }
         case "pick": DispatchQueue.main.async { self.menu(true) }
         case "quit": NSApp.terminate(nil)

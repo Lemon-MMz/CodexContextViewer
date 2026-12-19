@@ -288,6 +288,7 @@ extension App {
         }
     }
     func conceal() {
+        panel.cancelPendingClick()
         blocked = true
         if panel.isVisible {
             panel.alphaValue = 0
