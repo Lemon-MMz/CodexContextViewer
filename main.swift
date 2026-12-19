@@ -27,7 +27,7 @@ class FloatPanel: NSPanel {
     }
 
     private func waitForSecondClick(_ down: NSEvent, _ up: NSEvent) {
-        let interval = NSEvent.doubleClickInterval - max(0, up.timestamp - down.timestamp)
+        let interval = min(NSEvent.doubleClickInterval, 0.28) - max(0, up.timestamp - down.timestamp)
         guard interval > 0 else {
             deliverClick(down, up)
             return
@@ -117,6 +117,7 @@ final class App: NSObject, NSApplicationDelegate {
     var revealID = 0
     var pin = prefs.string(forKey: "pin") ?? ""
     var hidden = prefs.bool(forKey: "hidden"), always = prefs.bool(forKey: "always")
+    let statusPanel = StatusPanel()
     let signals = WindowSignals(), files = ChangeWatch()
     let worker = DispatchQueue(label: "context.viewer.reader", qos: .utility)
     var activePID: pid_t?, hostPID: pid_t?, targetID: Int?, lastTitle: String?
@@ -136,7 +137,7 @@ final class App: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ note: Notification) {
         bar.button?.target = self
         bar.button?.action = #selector(status)
-        bar.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        bar.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
@@ -147,6 +148,7 @@ final class App: NSObject, NSApplicationDelegate {
         panel.title = L("Codex 用量", "Codex Usage")
         model.compact = !prefs.bool(forKey: "expanded")
         if !testing {
+            model.glass = prefs.object(forKey: "liquidGlass") as? Bool ?? true
             model.shortened = prefs.bool(forKey: "shortStrip")
             model.shortGroup = ShortGroup(rawValue: prefs.string(forKey: "shortGroup") ?? "") ?? .session
             model.chart = UsageMode(rawValue: prefs.string(forKey: "usageChart") ?? "") ?? .fresh
@@ -174,7 +176,18 @@ final class App: NSObject, NSApplicationDelegate {
         panel.prepareForInput = { [weak self] in self?.surface.settle() }
         panel.contentView = surface
         if let value = prefs.string(forKey: "position") { point = NSPointFromString(value) }
+        if CommandLine.arguments.contains("--status-test") {
+            testing = true
+            model.report = demoReport()
+            model.glass = true
+            appearance()
+            barText()
+            statusPanel.prepare(self)
+            Task { @MainActor in await self.testStatus() }
+            return
+        }
         if testing {
+            model.glass = CommandLine.arguments.contains("--glass")
             model.report = demoReport()
             model.compact = true
             always = true
@@ -204,6 +217,11 @@ final class App: NSObject, NSApplicationDelegate {
         }
         appearance()
         barText()
+        if !testing {
+            statusPanel.prepare(self)
+            // Realize both SwiftUI trees while hidden, before the first user click.
+            _ = host.fittingSize
+        }
         installTracking()
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -334,17 +352,27 @@ final class App: NSObject, NSApplicationDelegate {
             toggle()
         }
     }
+    func collapseOutside() {
+        guard !testing, !statusPanel.opened, !statusPanel.menuTracking, panel.isVisible, !model.compact,
+            !panel.tracking
+        else { return }
+        toggle()
+    }
     @objc func status() {
-        if NSApp.currentEvent?.type == .rightMouseUp {
+        if NSApp.currentEvent?.type == .rightMouseDown {
+            statusPanel.close()
             menu(false, fromBar: true)
-        } else if panel.isVisible && !hidden && !model.compact {
-            toggle()
         } else {
-            showCard()
+            statusPanel.toggle()
         }
     }
     func menu(_ sessions: Bool, fromBar: Bool = false) {
         panel.cancelPendingClick()
+        statusPanel.menuTracking = true
+        defer {
+            statusPanel.menuTracking = false
+            if statusPanel.opened { statusPanel.sync() }
+        }
         let m = NSMenu()
         func add(_ title: String, _ id: String, _ on: Bool = false) {
             let i = m.addItem(withTitle: title, action: #selector(act(_:)), keyEquivalent: "")
@@ -390,6 +418,8 @@ final class App: NSObject, NSApplicationDelegate {
                 add(k, "theme" + String(n), prefs.integer(forKey: "theme") == n)
             }
             m.addItem(.separator())
+            add(L("液态玻璃", "Liquid Glass"), "glass", model.glass)
+            m.addItem(.separator())
             add(L("登录时启动", "Open at login"), "login", SMAppService.mainApp.status == .enabled)
             add(L("退出 Codex 用量", "Quit Codex Usage"), "quit")
         }
@@ -407,6 +437,11 @@ final class App: NSObject, NSApplicationDelegate {
             always.toggle()
             prefs.set(always, forKey: "always")
             inspectUntil = .distantPast
+        case "glass":
+            model.glass.toggle()
+            prefs.set(model.glass, forKey: "liquidGlass")
+            if statusPanel.opened { statusPanel.sync() }
+            return
         case "reset": restoreAnchor()
         case "length":
             switchLength()

@@ -95,7 +95,9 @@ open "build/Codex Context Viewer.app"
 | :--- | :--- |
 | **Click the 4-dot grip** | Collapse between the full strip / panel and the compact 2-metric half-strip (hold & drag to move) |
 | **Right-click strip / menu bar icon** | Choose which pair the compact strip keeps (**Context & Cache** or **5 hr & Week**), pin always-on-top, pick menu bar metric, switch appearance, or enable launch at login |
-| **Click any metric or menu bar icon** | Expand / collapse the detailed telemetry panel while remembering your strip width |
+| **Click a strip metric** | Open the detail view. Click its title or outside it to return to the previous strip width. |
+| **Click the macOS menu bar icon** | Open a separate panel below the icon. Click the icon again, the panel title, or anywhere outside to dismiss it. |
+| **Right-click the menu bar icon → Liquid Glass** | Switch between native Liquid Glass on macOS 26 or later and the classic solid appearance. Earlier systems use a material fallback. Reduce Transparency takes precedence. |
 | **Drag anywhere (≥ 4 pt)** | Reposition freely. Drop overlapping the host window to follow relatively; drop outside to pin to screen coordinates |
 | **Double-click after manual move** | Smoothly glide back to the top-right anchor of the host window without changing expansion state |
 | **Click the session title** | Lock onto a specific session or switch back to automatic window following |

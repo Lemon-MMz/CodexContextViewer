@@ -290,6 +290,8 @@ struct Trend: View {
 final class Model: ObservableObject {
     @Published var report = Report()
     @Published var compact = true
+    @Published var glass = false
+    var isStatusPanel = false
     @Published var shortened = false
     @Published var shortGroup = ShortGroup.session
     @Published var chart = UsageMode.fresh
@@ -310,7 +312,8 @@ struct Viewer: View {
     func item(_ label: String, _ val: Double?, _ tint: Color) -> some View {
         HStack(spacing: model.shortVisible ? 2 : 4) {
             Donut(number: val, tint: tint)
-            Text(label).font(.system(size: 11)).foregroundStyle(.secondary)
+            Text(label).font(.system(size: 11, weight: model.glass ? .medium : .regular)).foregroundStyle(
+                model.glass ? Color.primary.opacity(0.87) : .secondary)
             Text(pct(val)).font(.system(size: 12, weight: .semibold, design: .rounded)).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.85)
                 .frame(width: 36, alignment: .leading)
@@ -345,10 +348,10 @@ struct Viewer: View {
         let hint =
             "\(r.chat?.title ?? L("等待会话", "Waiting for a session")) · \(r.mode)\n\(label)\n"
             + L("单击展开，双击恢复贴靠", "Click to expand · Double-click to reattach")
-        return HStack(spacing: short ? 3 : 6) {
+        return HStack(spacing: short ? 3 : (useChinese ? 6 : 10)) {
             grip
             Button(action: model.toggle) {
-                HStack(spacing: short ? 3 : 6) {
+                HStack(spacing: short ? 3 : (useChinese ? 6 : 10)) {
                     if first {
                         item(L("上下文", "Ctx"), s?.occupancy, contextColor(s?.occupancy))
                         item(L("缓存", "Hit"), s?.rate, sky)
@@ -368,16 +371,20 @@ struct Viewer: View {
             }.buttonStyle(.plain)
                 .help(hint)
         }.padding(.leading, short ? 5 : 7).padding(.trailing, short ? 6 : 14).frame(
-            width: short ? 210 : nil, height: 38)
+            width: short ? 210 : 419, height: 38, alignment: .leading)
     }
     var card: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 4) {
-                grip
-                Image(systemName: "waveform.path.ecg").font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(mint)
-                Text(L("Codex 用量", "Codex Usage")).font(.system(size: 15, weight: .semibold))
-                Spacer()
+                if !model.isStatusPanel { grip }
+                Button(action: model.toggle) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "waveform.path.ecg").font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(mint)
+                        Text(L("Codex 用量", "Codex Usage")).font(.system(size: 15, weight: .semibold))
+                        Spacer()
+                    }.frame(height: 30).contentShape(Rectangle())
+                }.buttonStyle(.plain).help(L("收起", "Collapse"))
                 icon("ellipsis.circle", L("设置", "Settings"), model.options)
                 icon("chevron.up", L("收起", "Collapse"), model.toggle)
                 icon("xmark", L("隐藏悬浮窗", "Hide overlay"), model.hide)
@@ -445,16 +452,7 @@ struct Viewer: View {
     var body: some View {
         Group { if model.compact { strip } else { card } }
             .font(.system(size: 13)).fixedSize()
-            .background(
-                (scheme == .dark
-                    ? Color(red: 0.095, green: 0.11, blue: 0.145) : Color(red: 0.983, green: 0.989, blue: 1))
-                    .opacity(0.99)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 19, style: .continuous).strokeBorder(
-                    Color.primary.opacity(0.14), lineWidth: 1)
-            )
+            .modifier(PanelFinish(glass: model.glass))
             .contextMenu {
                 Button(model.lengthAction, action: model.changeLength)
                 Menu(L("短条保留", "Short strip shows")) {
@@ -475,5 +473,31 @@ struct Viewer: View {
                 Button(model.compact ? L("展开", "Expand") : L("收起", "Collapse"), action: model.toggle)
                 Button(L("隐藏悬浮窗", "Hide overlay"), action: model.hide)
             }
+    }
+}
+
+private struct PanelFinish: ViewModifier {
+    let glass: Bool
+    @Environment(\.colorScheme) var scheme
+    @Environment(\.accessibilityReduceTransparency) var reduce
+    @ViewBuilder func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 19, style: .continuous)
+        if glass && !reduce {
+            #if compiler(>=6.2)
+                if #available(macOS 26.0, *) {
+                    content.glassEffect(.regular, in: shape)
+                } else {
+                    content.background(.regularMaterial, in: shape)
+                }
+            #else
+                content.background(.regularMaterial, in: shape)
+            #endif
+        } else {
+            content.background(
+                scheme == .dark
+                    ? Color(red: 0.095, green: 0.11, blue: 0.145) : Color(red: 0.983, green: 0.989, blue: 1)
+            )
+            .clipShape(shape).overlay(shape.strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
+        }
     }
 }

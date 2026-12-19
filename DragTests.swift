@@ -222,3 +222,53 @@ func fullPercentageFixture() -> Report {
     }
     return report
 }
+
+extension App {
+    @MainActor func testStatus() async {
+        func delay() async { try? await Task.sleep(nanoseconds: 210_000_000) }
+        let bounds = CGRect(x: 1512, y: 50, width: 1440, height: 850)
+        let size = CGSize(width: 350, height: 539)
+        for x in [1513.0, 2150, 2940] {
+            let anchor = CGRect(x: x, y: 900, width: 20, height: 30)
+            let rect = StatusPanel.placement(anchor: anchor, screen: bounds, size: size)
+            precondition(bounds.contains(rect) && rect.maxY == 895)
+            if x == 2150 { precondition(rect.midX == anchor.midX) }
+        }
+        await delay()
+        let start = CACurrentMediaTime()
+        status()
+        let popup = statusPanel.window
+        print("First status action ms", 1000 * (CACurrentMediaTime() - start), popup.frame)
+        await delay()
+        precondition(statusPanel.opened && popup.isVisible && popup.frame.width >= 349)
+        func send(_ w: NSWindow, _ point: CGPoint) {
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                NSApp.postEvent(
+                    NSEvent.mouseEvent(
+                        with: type, location: point, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
+                        context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!, atStart: false)
+            }
+        }
+        send(popup, CGPoint(x: 85, y: popup.frame.height - 29))
+        await delay()
+        precondition(!statusPanel.opened && !popup.isVisible, "header")
+        status()
+        await delay()
+        status()
+        await delay()
+        precondition(!statusPanel.opened && !popup.isVisible, "status icon")
+        status()
+        await delay()
+        let other = NSPanel(
+            contentRect: CGRect(x: 100, y: 100, width: 40, height: 40),
+            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        other.orderFrontRegardless()
+        send(other, CGPoint(x: 15, y: 15))
+        await delay()
+        other.orderOut(nil)
+        precondition(!statusPanel.opened && !popup.isVisible, "outside")
+        print("PASS menu placement, title, icon and outside click")
+        exit(0)
+    }
+}

@@ -66,7 +66,7 @@ extension App {
         }
         let periodic = Timer(timeInterval: 15, repeats: true) { [weak self] _ in
             guard let self else { return }
-            if self.watching || self.prefsNeedData { self.scheduleData(after: 0) }
+            if self.watching || self.prefsNeedData || self.statusPanel.opened { self.scheduleData(after: 0) }
             if !self.foreground
                 && NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.openai.codex"
             {
@@ -82,6 +82,11 @@ extension App {
 
     @objc func focusChanged(_ n: Notification) {
         guard !testing else { return }
+        if n.name == NSWorkspace.didActivateApplicationNotification && statusPanel.opened
+            && !statusPanel.menuTracking
+        {
+            statusPanel.close()
+        }
         count("focus")
         if n.name == NSWorkspace.didActivateApplicationNotification { inspectUntil = .distantPast }
         refreshFocus()
@@ -101,6 +106,7 @@ extension App {
         DispatchQueue.main.async { [weak self] in self?.burst(for: 0.12) }
     }
     func refreshFocus() {
+        if statusPanel.opened { return }
         let wasForeground = foreground
         let front = NSWorkspace.shared.frontmostApplication
         let isHost = front?.bundleIdentifier == "com.openai.codex"
@@ -131,11 +137,13 @@ extension App {
             }
             return
         }
-        if foreground {
+        if foreground || always || inspecting {
             monitor = NSEvent.addGlobalMonitorForEvents(matching: [
                 .leftMouseDown, .leftMouseDragged, .leftMouseUp,
             ]) { [weak self] e in
-                guard let self, self.foreground else { return }
+                guard let self else { return }
+                if e.type == .leftMouseDown { self.collapseOutside() }
+                guard self.foreground else { return }
                 self.count("mouse")
                 switch e.type {
                 case .leftMouseDragged:
@@ -215,7 +223,7 @@ extension App {
         RunLoop.main.add(timer, forMode: .common)
     }
     func sample(resuming: Bool = false) {
-        guard watching, !testing else { return }
+        guard watching, !testing, !statusPanel.opened else { return }
         trackingTimer?.invalidate()
         trackingTimer = nil
         let now = ProcessInfo.processInfo.systemUptime
@@ -330,6 +338,7 @@ extension App {
     }
 
     func position(outgoing: CGImage? = nil, returning: Bool = false) {
+        guard !statusPanel.opened else { return }
         guard !panel.tracking else { return }
         guard testing || watching else {
             conceal()
@@ -412,6 +421,7 @@ extension App {
                     count("render")
                     lastDraw = Date()
                     model.report = report
+                    if statusPanel.opened { statusPanel.sync() }
                     barText()
                 }
                 if watching {

@@ -10,8 +10,8 @@ cat > "$dest/Info.plist" <<'PLIST'
 <key>CFBundleLocalizations</key><array><string>en</string><string>zh-Hans</string></array>
 <key>CFBundleName</key><string>Codex Context Viewer</string>
 <key>CFBundleIdentifier</key><string>local.contextviewer.CodexContextViewer</string>
-<key>CFBundleVersion</key><string>8</string>
-<key>CFBundleShortVersionString</key><string>1.5.0</string>
+<key>CFBundleVersion</key><string>9</string>
+<key>CFBundleShortVersionString</key><string>1.6.0</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleExecutable</key><string>ContextViewer</string>
 <key>CFBundleIconFile</key><string>Viewer.icns</string>
@@ -20,6 +20,6 @@ cat > "$dest/Info.plist" <<'PLIST'
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
-swiftc -target "$(uname -m)"-apple-macosx14.0 -swift-version 5 -O Data.swift Motion.swift WindowTracking.swift Follow.swift UI.swift DragTests.swift main.swift -o "$dest/MacOS/ContextViewer"
+swiftc -target "$(uname -m)"-apple-macosx14.0 -swift-version 5 -O Data.swift StatusPanel.swift Motion.swift WindowTracking.swift Follow.swift UI.swift DragTests.swift main.swift -o "$dest/MacOS/ContextViewer"
 if [ -e Viewer.icns ];then cp Viewer.icns "$dest/Resources/";fi
 codesign --force --sign - "$dest/.."
