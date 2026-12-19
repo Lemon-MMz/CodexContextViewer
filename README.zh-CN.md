@@ -173,6 +173,15 @@ build/measure "$(pgrep -x ContextViewer | head -1)" 25
 
 ---
 
+## 致谢与协同贡献
+
+本项目由作者主导，并与以下 AI 伙伴协同打造：
+
+- **OpenAI GPT / Codex** — 核心 macOS 原生 SwiftUI + AppKit 程序开发、本地数据增量读取引擎、窗口跟随交互与测试套件。
+- **Google Antigravity（反重力 / Gemini）** — 开源发布整理、隐私与测试验收、中英双语仓库主页与交互式产品展示官网设计及 GitHub 上线。
+
+---
+
 ## 开源协议
 
 本项目采用 **GNU General Public License v3.0 (GPL-3.0)** 开源协议发布，详见 [LICENSE](LICENSE)。

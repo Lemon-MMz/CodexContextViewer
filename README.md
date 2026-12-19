@@ -173,6 +173,15 @@ build/measure "$(pgrep -x ContextViewer | head -1)" 25
 
 ---
 
+## Credits & AI Co-Authors
+
+This project was co-crafted by human direction together with AI collaborators:
+
+- **OpenAI GPT / Codex** — Core macOS SwiftUI & AppKit engineering, incremental local telemetry reader, display-synced window tracking, and test suite.
+- **Google Antigravity (Gemini)** — Open-source release preparation, privacy & build verification, bilingual documentation, interactive GitHub Pages showcase, and publishing.
+
+---
+
 ## License
 
 This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see the [LICENSE](LICENSE) file for full details.
