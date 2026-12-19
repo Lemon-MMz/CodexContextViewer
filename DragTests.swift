@@ -79,7 +79,7 @@ extension App {
         await settle()
         precondition(!model.compact && panel.frame.height > 400)
         for (x, mode) in [
-            (useChinese ? 110.0 : 83, UsageMode.total), (useChinese ? 172.0 : 131, .days), (44.0, .fresh),
+            (useChinese ? 93.0 : 98.0, UsageMode.total), (useChinese ? 136.0 : 150.0, .days), (48.0, .fresh),
         ] {
             testClick(CGPoint(x: x + glassPad, y: panel.frame.height - 350 - glassPad))
             await settle()

@@ -524,7 +524,7 @@ if CommandLine.arguments.contains("--test") {
             if name.hasSuffix("-100") {
                 let viewer = Viewer(model: model)
                 let sizes = [9.0, 62.0, 99.9, 100.0].map { value in
-                    NSHostingView(rootView: viewer.item(L("缓存", "Hit"), value, sky)).fittingSize
+                    NSHostingView(rootView: viewer.item(L("缓存", "Hit"), value, focalAccent(for: .light))).fittingSize
                 }
                 precondition(
                     sizes.allSatisfy { $0 == sizes[0] }, "Percentage label wrapped or resized in " + name)
