@@ -2,6 +2,67 @@ import AppKit
 
 // Send synthetic window-local mouse events only to our test panel.
 extension App {
+    @MainActor func testShortStrip() async {
+        let full = panel.frame
+        func verifyShort(_ group: ShortGroup) {
+            position()
+            let rect = panel.frame
+            print("short strip", group, rect)
+            precondition(model.shortVisible && model.shortGroup == group)
+            precondition(abs(rect.width - full.width / 2) < 2 && rect.height == full.height)
+            precondition(abs(rect.maxX - full.maxX) < 2)
+        }
+        let demo = model.report
+        let fresh = UsageBar.series(demo, mode: .fresh)
+        let total = UsageBar.series(demo, mode: .total)
+        precondition(fresh.count == 24 && total.count == 24)
+        for i in demo.samples.indices {
+            let s = demo.samples[i]
+            precondition(fresh[i]?.total == s.input - s.cached + s.output)
+            precondition(total[i]?.total == s.input + s.output)
+        }
+        var missing = Report()
+        missing.samples = [
+            Sample(at: Date(), input: 100, cached: -1, output: 24, context: 124, window: 500, cumulative: 124)
+        ]
+        precondition(UsageBar.series(missing, mode: .fresh)[0] == nil)
+        precondition(UsageBar.series(missing, mode: .total)[0]?.total == 124)
+        func settle() async {
+            try? await Task.sleep(nanoseconds: 225_000_000)
+        }
+        testClick(CGPoint(x: 16, y: 19))
+        await settle()
+        verifyShort(.session)
+        testDrag()
+        testReattach()
+        let menuItem = NSMenuItem()
+        menuItem.representedObject = "half.quotas"
+        act(menuItem)
+        await settle()
+        verifyShort(.quotas)
+        testClick(CGPoint(x: 105, y: 19))
+        await settle()
+        precondition(!model.compact && panel.frame.height > 400)
+        for (x, mode) in [(110.0, UsageMode.total), (172.0, .days), (46.0, .fresh)] {
+            testClick(CGPoint(x: x, y: panel.frame.height - 365))
+            await settle()
+            precondition(model.chart == mode, "Incorrect chart tab")
+        }
+        testClick(CGPoint(x: 298, y: panel.frame.height - 29))
+        await settle()
+        verifyShort(.quotas)
+        testClick(CGPoint(x: 16, y: 19))
+        await settle()
+        precondition(panel.frame == full && !model.shortened)
+        testClick(CGPoint(x: 105, y: 19))
+        await settle()
+        precondition(!model.compact)
+        testClick(CGPoint(x: 29, y: panel.frame.height - 29))
+        await settle()
+        verifyShort(.quotas)
+        print("PASS chart tabs and values, both halves, four-dot button, detail and restore")
+        exit(0)
+    }
     func testDrag() {
         let compact = model.compact
         let saved = panel.frame
@@ -25,7 +86,7 @@ extension App {
         let positions: [CGPoint] =
             compact
             ? [
-                CGPoint(x: 15, y: 20), CGPoint(x: 105, y: 18), CGPoint(x: 280, y: 17),
+                CGPoint(x: 15, y: 20), CGPoint(x: 105, y: 18), CGPoint(x: saved.width * 0.67, y: 17),
                 CGPoint(x: saved.width - 20, y: 21),
             ]
             : [

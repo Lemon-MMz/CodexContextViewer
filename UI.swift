@@ -94,86 +94,190 @@ struct LimitLine: View {
         }.help("重置时间  " + dateText(q?.reset) + "\n数据回传  " + dateText(q?.at))
     }
 }
+enum ShortGroup: String, CaseIterable {
+    case session, quotas
+    var title: String {
+        self == .session ? "左半 · 上下文与缓存" : "右半 · 5 小时与周额度"
+    }
+}
+enum UsageMode: String, CaseIterable {
+    case fresh, total, days
+    var label: String {
+        switch self {
+        case .fresh: return "新增用量"
+        case .total: return "请求总量"
+        case .days: return "近 7 天"
+        }
+    }
+    var help: String {
+        switch self {
+        case .fresh: return "每柱代表一次请求。柱高为未命中缓存的输入加输出，不等于订阅扣费。最右侧是最新请求。"
+        case .total: return "每柱代表一次请求。柱高为全部输入（含缓存）加输出。最右侧是最新请求。"
+        case .days: return "每柱代表一天。按本地日期汇总未归档主会话的输入和输出，含缓存输入。最右侧是今天。"
+        }
+    }
+}
+struct UsageBar {
+    let input: Int
+    let output: Int
+    var total: Int { input + output }
+
+    static func series(_ report: Report, mode: UsageMode) -> [UsageBar?] {
+        if mode == .days { return report.days.map { UsageBar(input: $0, output: 0) } }
+        return report.samples.suffix(24).map { s in
+            if mode == .fresh && !(0...s.input).contains(s.cached) { return nil }
+            return UsageBar(input: mode == .fresh ? s.input - s.cached : s.input, output: s.output)
+        }
+    }
+}
 final class FocusPoint: ObservableObject {
-    @Published var dayMode = false
     @Published var hover: Int?
 }
 struct Trend: View {
-    var report: Report
+    let report: Report
+    let mode: UsageMode
+    let select: (UsageMode) -> Void
     @StateObject private var point = FocusPoint()
-    var dayMode: Bool {
-        get { point.dayMode }
-        nonmutating set { point.dayMode = newValue }
+    private let barHeight: CGFloat = 54
+
+    var dayMode: Bool { mode == .days }
+    var recent: [Sample] { Array(report.samples.suffix(24)) }
+
+    func chart(_ bars: [UsageBar?], selected: Int) -> some View {
+        let maximum = CGFloat(max(1, bars.compactMap { $0?.total }.max() ?? 0))
+        let spacing: CGFloat = dayMode ? 9 : 4
+        return GeometryReader { geo in
+            let pitch = (geo.size.width + spacing) / CGFloat(max(bars.count, 1))
+            let width = min(dayMode ? 42 : 14, pitch - spacing)
+            HStack(alignment: .bottom, spacing: spacing) {
+                ForEach(bars.indices, id: \.self) { n in
+                    let bar = bars[n]
+                    let height = barHeight * CGFloat(bar?.total ?? 0) / maximum
+                    let outHeight = barHeight * CGFloat(bar?.output ?? 0) / maximum
+                    ZStack(alignment: .bottom) {
+                        if let bar {
+                            VStack(spacing: 0) {
+                                if bar.output > 0 { mint.frame(height: outHeight) }
+                                if bar.input > 0 {
+                                    (dayMode ? mint : sky).frame(height: max(0, height - outHeight))
+                                }
+                            }
+                            .frame(width: width, height: height, alignment: .bottom)
+                            .clipShape(RoundedRectangle(cornerRadius: min(2.5, height * 0.35)))
+                            .opacity(n == selected ? 1 : 0.67)
+                        } else {
+                            Text("–").font(.caption2).foregroundStyle(.secondary)
+                        }
+                    }.frame(width: width, height: barHeight, alignment: .bottom)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(
+                            (dayMode ? "第 \(n+1) 天" : "第 \(n+1) 次请求")
+                                + (bar.map { "，\($0.total) tokens" } ?? "，暂无记录"))
+                }
+            }
+            .frame(width: geo.size.width, height: barHeight, alignment: .bottomTrailing)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(Color.secondary.opacity(0.25)).frame(height: 0.5)
+            }
+            .contentShape(Rectangle())
+            .onContinuousHover { phase in
+                var next: Int?
+                if case .active(let location) = phase, !bars.isEmpty {
+                    let pos = (geo.size.width - location.x + spacing / 2) / (width + spacing)
+                    let index = bars.count - 1 - Int(pos)
+                    if bars.indices.contains(index) { next = index }
+                }
+                if point.hover != next { point.hover = next }
+            }
+            if bars.isEmpty {
+                Text("暂无请求").font(.caption).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }.frame(height: barHeight)
     }
-    var hover: Int? {
-        get { point.hover }
-        nonmutating set { point.hover = newValue }
+
+    func legend(_ color: Color, _ label: String, _ value: Int?) -> some View {
+        HStack(spacing: 4) {
+            Circle().fill(color).frame(width: 6, height: 6)
+            Text(label + " " + (value.map(units) ?? "—"))
+        }
     }
     var body: some View {
-        let recent = Array(report.samples.suffix(24))
-        let values = dayMode ? report.days.map(Double.init) : recent.map { $0.rate ?? 0 }
-        let maxVal = dayMode ? max(1, values.max() ?? 0) : 100
-        let i = hover.flatMap { values.indices.contains($0) ? $0 : nil } ?? max(0, values.count - 1)
+        let bars = UsageBar.series(report, mode: mode)
+        let i = point.hover.flatMap { bars.indices.contains($0) ? $0 : nil } ?? max(0, bars.count - 1)
+        let current = bars.isEmpty ? nil : bars[i]
+        let sample = dayMode || bars.isEmpty ? nil : recent[i]
         VStack(spacing: 8) {
+            HStack(spacing: 4) {
+                ForEach(UsageMode.allCases, id: \.self) { tab in
+                    Button {
+                        point.hover = nil
+                        select(tab)
+                    } label: {
+                        Text(tab.label)
+                            .font(.system(size: 11.5, weight: mode == tab ? .semibold : .medium))
+                            .padding(.horizontal, 5).frame(height: 22)
+                            .background(
+                                mode == tab ? Color.primary.opacity(0.09) : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 6)
+                            )
+                            .foregroundStyle(mode == tab ? Color.primary : muted)
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain).help(tab.help)
+                }
+                Spacer(minLength: 2)
+                Text(current.map { $0.total.formatted() + " tokens" } ?? "—")
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.primary).monospacedDigit().lineLimit(1).minimumScaleFactor(0.78)
+            }
+            chart(bars, selected: i)
             HStack {
-                Button("请求缓存") {
-                    dayMode = false
-                    hover = nil
-                }.foregroundStyle(dayMode ? muted : Color.primary)
-                Divider().frame(height: 11)
-                Button("近 7 天") {
-                    dayMode = true
-                    hover = nil
-                }.foregroundStyle(dayMode ? Color.primary : muted)
-                Spacer()
                 if dayMode {
                     let date = Calendar.current.date(byAdding: .day, value: i - 6, to: Date())
-                    Text(
-                        (i == 6 ? "今天" : dateText(date, "MM/dd")) + "   " + units(report.days[i]) + " tokens")
-                } else if !recent.isEmpty {
-                    Text(dateText(recent[i].at, "HH:mm:ss") + "   " + pct(recent[i].rate, dec: true))
-                }
-            }.font(.system(size: 12, weight: .medium)).buttonStyle(.plain)
-            HStack(alignment: .bottom, spacing: dayMode ? 9 : 4) {
-                if values.isEmpty { Text("暂无请求").foregroundStyle(.secondary) }
-                ForEach(values.indices, id: \.self) { n in
-                    ZStack(alignment: .bottom) {
-                        RoundedRectangle(cornerRadius: 3).fill(Color.primary.opacity(0.04)).frame(height: 36)
-                        RoundedRectangle(cornerRadius: 3).fill(dayMode ? mint : sky).opacity(
-                            i == n ? 1 : 0.43
-                        )
-                        .frame(height: max(1, 36 * values[n] / maxVal))
-                    }.contentShape(Rectangle()).onHover { inside in
-                        if inside { hover = n } else if hover == n { hover = nil }
-                    }
-                }
-            }.frame(height: 36)
-            HStack {
-                if dayMode {
+                    Text(i == 6 ? "今天" : dateText(date, "MM/dd"))
+                    Spacer()
                     Text("本机主会话 · 含缓存输入")
                     Spacer()
                     Text("合计 " + units(report.days.reduce(0, +)))
-                } else if !recent.isEmpty {
-                    let s = recent[i]
-                    Text("输入 " + units(s.input))
+                } else {
+                    legend(sky, mode == .fresh ? "未命中输入" : "输入（含缓存）", current?.input)
                     Spacer()
-                    Text("命中 " + (s.cached >= 0 ? units(s.cached) : "—"))
+                    legend(mint, "输出", sample?.output)
                     Spacer()
-                    Text("输出 " + units(s.output))
-                    if i > 0 {
-                        let change = s.context - recent[i - 1].context
-                        Spacer()
-                        Text("上下文 " + (change >= 0 ? "+" : "−") + units(abs(change)))
-                    }
+                    Text("命中率 " + pct(sample?.rate, dec: true))
                 }
-            }.font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8).frame(
-                height: 15)
-        }.help(dayMode ? "按本地日期统计未归档主会话的输入和输出，含重复缓存，不代表额度消耗。" : "最近 24 次请求，悬停查看时间和明细。命中率为缓存输入除以输入。")
+            }.frame(height: 15)
+            HStack {
+                if dayMode {
+                    Text("每天一柱，左早右晚")
+                    Spacer()
+                    Text("悬停查看当日用量")
+                } else if let sample {
+                    Text("请求 \(i+1)/\(bars.count)   " + dateText(sample.at, "HH:mm:ss"))
+                    Spacer()
+                    if i > 0 {
+                        let diff = sample.context - recent[i - 1].context
+                        Text("上下文 " + (diff >= 0 ? "+" : "−") + units(abs(diff)))
+                    }
+                } else {
+                    Text("等待会话用量回传")
+                }
+            }.frame(height: 13)
+        }.font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.82)
+            .help(mode.help + "\n悬停查看明细，柱高按当前图中的最大值等比例缩放。")
     }
 }
 final class Model: ObservableObject {
     @Published var report = Report()
     @Published var compact = true
+    @Published var shortened = false
+    @Published var shortGroup = ShortGroup.session
+    @Published var chart = UsageMode.fresh
+    var changeLength: () -> Void = {}
+    var selectGroup: (ShortGroup) -> Void = { _ in }
+    var selectChart: (UsageMode) -> Void = { _ in }
+    var shortVisible: Bool { compact && shortened }
+    var lengthAction: String { shortVisible ? "恢复完整状态条" : "缩为短条" }
     var toggle: () -> Void = {}, options: () -> Void = {}, pick: () -> Void = {}, hide: () -> Void = {}
 }
 struct Viewer: View {
@@ -184,11 +288,11 @@ struct Viewer: View {
     var h: Quota? { r.limits[300] }
     var w: Quota? { r.limits[10080] }
     func item(_ label: String, _ val: Double?, _ tint: Color) -> some View {
-        HStack(spacing: 4) {
+        HStack(spacing: model.shortVisible ? 2 : 4) {
             Donut(number: val, tint: tint)
             Text(label).font(.system(size: 11)).foregroundStyle(.secondary)
             Text(pct(val)).font(.system(size: 12, weight: .semibold, design: .rounded)).monospacedDigit()
-                .frame(width: 36, alignment: .leading)
+                .frame(width: model.shortVisible ? 35 : 36, alignment: .leading)
         }
     }
     func icon(_ symbol: String, _ title: String, _ action: @escaping () -> Void) -> some View {
@@ -198,25 +302,41 @@ struct Viewer: View {
         .buttonStyle(.plain).foregroundStyle(.secondary).help(title).accessibilityLabel(title)
     }
     var grip: some View {
-        Image(systemName: "circle.grid.2x2.fill").font(.system(size: 11)).foregroundStyle(.secondary)
-            .frame(width: 21, height: 30).contentShape(Rectangle()).help("按住任意位置拖动，双击恢复贴靠")
+        Button(action: model.changeLength) {
+            Image(systemName: "circle.grid.2x2.fill").font(.system(size: 11))
+                .foregroundStyle(model.shortVisible ? mint : muted)
+                .frame(width: 22, height: 30).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel(model.lengthAction)
+            .help("单击" + model.lengthAction + "，按住拖动，双击恢复贴靠")
     }
     var strip: some View {
-        HStack(spacing: 7) {
+        let short = model.shortVisible
+        let first = !short || model.shortGroup == .session
+        let last = !short || model.shortGroup == .quotas
+        let label = short ? (first ? "上下文占用、缓存命中率" : "5 小时剩余、周剩余") : "上下文占用、缓存命中率、5 小时剩余、周剩余"
+        let hint = "\(r.chat?.title ?? "等待会话") · \(r.mode)\n\(label)\n单击展开，双击恢复贴靠"
+        return HStack(spacing: short ? 3 : 6) {
             grip
             Button(action: model.toggle) {
-                HStack(spacing: 6) {
-                    item("上下文", s?.occupancy, contextColor(s?.occupancy))
-                    item("缓存", s?.rate, sky)
-                    Divider().frame(height: 14)
-                    item("5h", h?.remaining, quotaColor(h?.remaining, iris))
-                    item("周", w?.remaining, quotaColor(w?.remaining, gold))
-                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)).foregroundStyle(
-                        .secondary)
+                HStack(spacing: short ? 3 : 6) {
+                    if first {
+                        item("上下文", s?.occupancy, contextColor(s?.occupancy))
+                        item("缓存", s?.rate, sky)
+                    }
+                    if !short { Divider().frame(height: 14) }
+                    if last {
+                        item(short ? "5 小时" : "5h", h?.remaining, quotaColor(h?.remaining, iris))
+                        item(short ? "每周" : "周", w?.remaining, quotaColor(w?.remaining, gold))
+                    }
+                    if !short {
+                        Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.secondary)
+                    }
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain)
-                .help((r.chat?.title ?? "等待会话") + " · " + r.mode + "\n上下文占用、缓存命中率、5 小时剩余、周剩余\n单击展开，双击恢复贴靠")
-        }.padding(.leading, 7).padding(.trailing, 14).frame(height: 38)
+                .help(hint)
+        }.padding(.leading, short ? 5 : 7).padding(.trailing, short ? 6 : 14).frame(
+            width: short ? 210 : nil, height: 38)
     }
     var card: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -266,7 +386,7 @@ struct Viewer: View {
             LimitLine(name: "5 小时", q: h, tint: iris)
             LimitLine(name: "每周", q: w, tint: gold)
             Divider()
-            Trend(report: r).id(r.chat?.id)
+            Trend(report: r, mode: model.chart, select: model.selectChart).id(r.chat?.id)
             Divider()
             HStack(spacing: 5) {
                 Circle().fill(s == nil ? gold : mint).frame(width: 6, height: 6)
@@ -291,6 +411,21 @@ struct Viewer: View {
                     Color.primary.opacity(0.14), lineWidth: 1)
             )
             .contextMenu {
+                Button(model.lengthAction, action: model.changeLength)
+                Menu("短条保留") {
+                    ForEach(ShortGroup.allCases, id: \.self) { group in
+                        Button {
+                            model.selectGroup(group)
+                        } label: {
+                            if model.shortGroup == group {
+                                Label(group.title, systemImage: "checkmark")
+                            } else {
+                                Text(group.title)
+                            }
+                        }
+                    }
+                }
+                Divider()
                 Button("选择会话", action: model.pick)
                 Button(model.compact ? "展开" : "收起", action: model.toggle)
                 Button("隐藏悬浮窗", action: model.hide)

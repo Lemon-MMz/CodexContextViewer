@@ -140,6 +140,18 @@ final class App: NSObject, NSApplicationDelegate {
         panel.isReleasedWhenClosed = false
         panel.title = "Codex 用量"
         model.compact = !prefs.bool(forKey: "expanded")
+        if !testing {
+            model.shortened = prefs.bool(forKey: "shortStrip")
+            model.shortGroup = ShortGroup(rawValue: prefs.string(forKey: "shortGroup") ?? "") ?? .session
+            model.chart = UsageMode(rawValue: prefs.string(forKey: "usageChart") ?? "") ?? .fresh
+        }
+        model.changeLength = { [weak self] in self?.switchLength() }
+        model.selectGroup = { [weak self] in self?.chooseGroup($0) }
+        model.selectChart = { [weak self] mode in
+            guard let self else { return }
+            self.model.chart = mode
+            if !self.testing { prefs.set(mode.rawValue, forKey: "usageChart") }
+        }
         model.toggle = { [weak self] in self?.toggle() }
         model.options = { [weak self] in self?.menu(false) }
         model.pick = { [weak self] in self?.menu(true) }
@@ -175,7 +187,8 @@ final class App: NSObject, NSApplicationDelegate {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [self] in
                         position()
                         print("return", panel.frame)
-                        exit(ok && panel.frame.height < 44 ? 0 : 1)
+                        precondition(ok && panel.frame.height < 44)
+                        Task { @MainActor in await self.testShortStrip() }
                     }
                 }
             }
@@ -232,6 +245,18 @@ final class App: NSObject, NSApplicationDelegate {
         prefs.set(flag, forKey: "hidden")
         refreshFocus()
     }
+    func switchLength() {
+        panel.cancelPendingClick()
+        model.shortened = !model.shortVisible
+        if !testing { prefs.set(model.shortened, forKey: "shortStrip") }
+        if model.compact { relayout() } else { toggle() }
+    }
+    func chooseGroup(_ group: ShortGroup) {
+        panel.cancelPendingClick()
+        model.shortGroup = group
+        if !testing { prefs.set(group.rawValue, forKey: "shortGroup") }
+        if model.shortVisible { relayout() }
+    }
     func toggle() {
         panel.cancelPendingClick()
         model.compact.toggle()
@@ -240,13 +265,16 @@ final class App: NSObject, NSApplicationDelegate {
             inspectUntil = .distantPast
             if !testing && !foreground { refreshFocus() }
         }
+        relayout()
+        if !testing { scheduleData(after: 0.02) }
+    }
+    func relayout() {
         layoutSize = nil
         position()
         DispatchQueue.main.async {
             self.layoutSize = nil
             self.position()
         }
-        if !testing { scheduleData(after: 0.02) }
     }
     func showCard() {
         inspectUntil = foreground && panel.isVisible ? .distantPast : .distantFuture
@@ -280,6 +308,17 @@ final class App: NSObject, NSApplicationDelegate {
         } else {
             add(hidden ? "显示悬浮窗" : "隐藏悬浮窗", "hide")
             add(model.compact ? "展开面板" : "收起为状态条", "toggle")
+            add(model.lengthAction, "length")
+            let halves = NSMenu()
+            let root = m.addItem(withTitle: "短条保留", action: nil, keyEquivalent: "")
+            root.submenu = halves
+            for group in ShortGroup.allCases {
+                let item = halves.addItem(
+                    withTitle: group.title, action: #selector(act(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = "half." + group.rawValue
+                item.state = model.shortGroup == group ? .on : .off
+            }
             add("切换或锁定会话…", "pick")
             add("在其他应用上方也显示", "always", always)
             add("恢复贴靠窗口", "reset")
@@ -311,6 +350,16 @@ final class App: NSObject, NSApplicationDelegate {
             prefs.set(always, forKey: "always")
             inspectUntil = .distantPast
         case "reset": restoreAnchor()
+        case "length":
+            switchLength()
+            if hidden { setHide(false) }
+            return
+        case "half.session":
+            chooseGroup(.session)
+            return
+        case "half.quotas":
+            chooseGroup(.quotas)
+            return
         case "toggle": if hidden { showCard() } else { toggle() }
         case "pick": DispatchQueue.main.async { self.menu(true) }
         case "quit": NSApp.terminate(nil)
@@ -352,14 +401,17 @@ if CommandLine.arguments.contains("--test") {
             data.mode, data.chat?.id.prefix(8) ?? "", data.chats.count, data.samples.count, data.days,
             pct(data.current?.occupancy, dec: true), pct(data.current?.rate, dec: true),
             pct(data.limits[300]?.remaining), pct(data.limits[10080]?.remaining))
-        for compact in [false, true] {
-            model.compact = compact
+        for name in ["panel", "total", "days", "strip", "short-session", "short-quotas"] {
+            model.compact = name.contains("short") || name == "strip"
+            model.shortened = name.contains("short")
+            model.shortGroup = name == "short-quotas" ? .quotas : .session
+            model.chart = UsageMode(rawValue: name) ?? .fresh
             for dark in [true, false] {
                 let renderer = ImageRenderer(
                     content: Viewer(model: model).environment(\.colorScheme, dark ? .dark : .light))
                 renderer.scale = 2
                 let rep = NSBitmapImageRep(cgImage: renderer.cgImage!)
-                let file = "build/\(compact ? "strip":"panel")-\(dark ? "dark":"light").png"
+                let file = "build/\(name)-\(dark ? "dark":"light").png"
                 try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: file))
             }
         }
