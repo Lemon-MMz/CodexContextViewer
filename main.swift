@@ -401,11 +401,24 @@ if CommandLine.arguments.contains("--test") {
             data.mode, data.chat?.id.prefix(8) ?? "", data.chats.count, data.samples.count, data.days,
             pct(data.current?.occupancy, dec: true), pct(data.current?.rate, dec: true),
             pct(data.limits[300]?.remaining), pct(data.limits[10080]?.remaining))
-        for name in ["panel", "total", "days", "strip", "short-session", "short-quotas"] {
-            model.compact = name.contains("short") || name == "strip"
+        let full = fullPercentageFixture()
+        for name in [
+            "panel", "total", "days", "strip", "short-session", "short-quotas",
+            "strip-100", "short-session-100", "short-quotas-100",
+        ] {
+            model.report = name.hasSuffix("-100") ? full : data
+            model.compact = name.contains("short") || name.hasPrefix("strip")
             model.shortened = name.contains("short")
-            model.shortGroup = name == "short-quotas" ? .quotas : .session
+            model.shortGroup = name.hasPrefix("short-quotas") ? .quotas : .session
             model.chart = UsageMode(rawValue: name) ?? .fresh
+            if name.hasSuffix("-100") {
+                let viewer = Viewer(model: model)
+                let sizes = [9.0, 62.0, 99.9, 100.0].map { value in
+                    NSHostingView(rootView: viewer.item("缓存", value, sky)).fittingSize
+                }
+                precondition(
+                    sizes.allSatisfy { $0 == sizes[0] }, "Percentage label wrapped or resized in " + name)
+            }
             for dark in [true, false] {
                 let renderer = ImageRenderer(
                     content: Viewer(model: model).environment(\.colorScheme, dark ? .dark : .light))

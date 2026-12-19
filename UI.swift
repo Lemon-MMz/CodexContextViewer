@@ -292,7 +292,8 @@ struct Viewer: View {
             Donut(number: val, tint: tint)
             Text(label).font(.system(size: 11)).foregroundStyle(.secondary)
             Text(pct(val)).font(.system(size: 12, weight: .semibold, design: .rounded)).monospacedDigit()
-                .frame(width: model.shortVisible ? 35 : 36, alignment: .leading)
+                .lineLimit(1).minimumScaleFactor(0.85)
+                .frame(width: 36, alignment: .leading)
         }
     }
     func icon(_ symbol: String, _ title: String, _ action: @escaping () -> Void) -> some View {

@@ -182,3 +182,16 @@ func demoReport() -> Report {
     r.limits[10080] = Quota(used: 38, reset: now.addingTimeInterval(343000), at: now)
     return r
 }
+
+// Exercise all four labels at the rounding boundary, including 99.9% → 100%.
+func fullPercentageFixture() -> Report {
+    var report = demoReport()
+    let now = Date()
+    report.samples = [
+        Sample(at: now, input: 999, cached: 998, output: 1, context: 1000, window: 1000, cumulative: 1000)
+    ]
+    for span in [300, 10080] {
+        report.limits[span] = Quota(used: 0, reset: now.addingTimeInterval(3600), at: now)
+    }
+    return report
+}
