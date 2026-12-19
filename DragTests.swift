@@ -1,0 +1,86 @@
+import AppKit
+
+// Send synthetic window-local mouse events only to our test panel.
+extension App {
+    func testDrag() {
+        let compact = model.compact
+        let saved = panel.frame
+        let oldPoint = point
+        let oldFraction = fraction
+        var unexpected = 0
+        let toggle = model.toggle
+        let options = model.options
+        let pick = model.pick
+        let hide = model.hide
+        model.toggle = { unexpected += 1 }
+        model.options = { unexpected += 1 }
+        model.pick = { unexpected += 1 }
+        model.hide = { unexpected += 1 }
+        defer {
+            model.toggle = toggle
+            model.options = options
+            model.pick = pick
+            model.hide = hide
+        }
+        let positions: [CGPoint] =
+            compact
+            ? [
+                CGPoint(x: 15, y: 20), CGPoint(x: 105, y: 18), CGPoint(x: 280, y: 17),
+                CGPoint(x: saved.width - 20, y: 21),
+            ]
+            : [
+                CGPoint(x: 40, y: 25), CGPoint(x: 320, y: 26), CGPoint(x: 200, y: 63),
+                CGPoint(x: 110, y: 126), CGPoint(x: 130, y: 269), CGPoint(x: 60, y: 345),
+                CGPoint(x: 190, y: 396), CGPoint(x: 313, y: 470),
+            ]
+        for pos in positions {
+            let pt = CGPoint(x: pos.x, y: saved.height - pos.y)
+            sendMouse(.leftMouseDown, pt)
+            sendMouse(.leftMouseDragged, CGPoint(x: pt.x - 2, y: pt.y - 1))
+            precondition(panel.frame == saved)
+            sendMouse(.leftMouseDragged, CGPoint(x: pt.x - 30, y: pt.y - 15))
+            sendMouse(.leftMouseDragged, CGPoint(x: pt.x - 12, y: pt.y - 5))
+            sendMouse(.leftMouseUp, pt)
+            position()
+            precondition(
+                abs(panel.frame.minX - saved.minX + 42) < 1.5 && abs(panel.frame.minY - saved.minY + 20) < 1.5
+            )
+            precondition(unexpected == 0 && model.compact == compact && !panel.tracking)
+            point = oldPoint
+            fraction = oldFraction
+            position()
+        }
+        print("drag tests passed", positions.count)
+    }
+    func sendMouse(_ type: NSEvent.EventType, _ pt: CGPoint) {
+        panel.sendEvent(
+            NSEvent.mouseEvent(
+                with: type, location: pt, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: panel.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!)
+    }
+    func testClick(_ pt: CGPoint) {
+        sendMouse(.leftMouseDown, pt)
+        sendMouse(.leftMouseDragged, CGPoint(x: pt.x + 1, y: pt.y))
+        sendMouse(.leftMouseUp, pt)
+    }
+}
+
+// All previews and view tests deliberately use fictional data.
+func demoReport() -> Report {
+    let now = Date()
+    let chat = Chat(id: "demo", title: "示例 · 整理项目资料", path: "", model: "gpt")
+    var r = Report(chats: [chat], chat: chat, mode: "跟随窗口")
+    r.days = [210000, 620000, 920000, 415000, 806000, 288000, 514000]
+    for (i, rate) in [
+        32, 63, 45, 76, 55, 77, 81, 90, 65, 73, 88, 98, 94, 89, 68, 90, 96, 85, 78, 75, 90, 98, 82, 92,
+    ].enumerated() {
+        let n = 31000 + 1500 * i
+        r.samples.append(
+            Sample(
+                at: now.addingTimeInterval(Double(i - 23) * 55), input: n, cached: rate * n / 100,
+                output: 350, context: n + 350, window: 200000, cumulative: n * 10))
+    }
+    r.limits[300] = Quota(used: 24, reset: now.addingTimeInterval(8320), at: now)
+    r.limits[10080] = Quota(used: 38, reset: now.addingTimeInterval(343000), at: now)
+    return r
+}

@@ -1,0 +1,308 @@
+import AppKit
+import ServiceManagement
+import SwiftUI
+
+let prefs = UserDefaults.standard
+class FloatPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    var didMovePanel: ((CGPoint) -> Void)?
+    private var press: NSEvent?
+    private var start = CGPoint.zero
+    private var original = CGPoint.zero
+    private var moving = false
+    var tracking: Bool { press != nil }
+
+    // Hold the press until a drag is distinguishable from a click. A button
+    // never sees a mouse-down when the user moves the panel over it.
+    override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .leftMouseDown:
+            press = nil
+            guard !event.modifierFlags.contains(.control) else { break }
+            press = event
+            start = convertPoint(toScreen: event.locationInWindow)
+            original = frame.origin
+            moving = false
+            return
+        case .leftMouseDragged:
+            guard press != nil else { break }
+            let cursor = convertPoint(toScreen: event.locationInWindow)
+            let dx = cursor.x - start.x
+            let dy = cursor.y - start.y
+            if !moving && hypot(dx, dy) < 4 { return }
+            moving = true
+            var next = CGPoint(x: original.x + dx, y: original.y + dy)
+            if let area = (NSScreen.screens.first { $0.frame.contains(cursor) } ?? screen)?.visibleFrame {
+                next.x = max(area.minX, min(area.maxX - frame.width, next.x))
+                next.y = max(area.minY, min(area.maxY - frame.height, next.y))
+            }
+            setFrameOrigin(next)
+            return
+        case .leftMouseUp:
+            guard let down = press else { break }
+            press = nil
+            if moving {
+                moving = false
+                didMovePanel?(CGPoint(x: frame.maxX, y: frame.maxY))
+            } else {
+                // Keep mouse-up available to AppKit controls that track synchronously.
+                NSApp.postEvent(event, atStart: true)
+                super.sendEvent(down)
+            }
+            return
+        default: break
+        }
+        super.sendEvent(event)
+    }
+}
+final class App: NSObject, NSApplicationDelegate {
+    let model = Model(), reader = Reader()
+    let bar = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    let panel = FloatPanel(
+        contentRect: NSRect(x: 0, y: 0, width: 380, height: 38),
+        styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    lazy var host = NSHostingView(rootView: Viewer(model: model))
+    var pin = prefs.string(forKey: "pin") ?? ""
+    var hidden = prefs.bool(forKey: "hidden"), always = prefs.bool(forKey: "always")
+    let signals = WindowSignals(), files = ChangeWatch()
+    let worker = DispatchQueue(label: "context.viewer.reader", qos: .utility)
+    var activePID: pid_t?, hostPID: pid_t?, targetID: Int?, lastTitle: String?
+    var didCheckLegacyPoint = false
+    var win: CGRect?, point: CGPoint?, fraction: CGPoint?, layoutSize: CGSize?
+    var busy = false, pendingRead = false, generation = 0, lastDraw = Date.distantPast
+    var counters = [String: Int]()
+    let profile = ProcessInfo.processInfo.arguments.contains("--profile")
+    func count(_ name: String) { if profile { counters[name, default: 0] += 1 } }
+    var blocked = false, pointerDrag = false, follow = FollowState()
+    var trackingTimer: Timer?, readTimer: Timer?, monitor: Any?
+    var displayLink: CADisplayLink?
+    var fastUntil = 0.0, lastFullProbe = 0.0, lastChange = 0.0
+    var controlWatchUntil = 0.0
+    var inspectUntil = Date.distantPast
+    var testing = CommandLine.arguments.contains("--window-test")
+    func applicationDidFinishLaunching(_ note: Notification) {
+        bar.button?.target = self
+        bar.button?.action = #selector(status)
+        bar.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.level = .floating
+        panel.hidesOnDeactivate = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        panel.isReleasedWhenClosed = false
+        panel.title = "Codex 用量"
+        model.compact = !prefs.bool(forKey: "expanded")
+        model.toggle = { [weak self] in self?.toggle() }
+        model.options = { [weak self] in self?.menu(false) }
+        model.pick = { [weak self] in self?.menu(true) }
+        model.hide = { [weak self] in self?.setHide(true) }
+        panel.isMovableByWindowBackground = false
+        panel.didMovePanel = { [weak self] end in
+            guard let self else { return }
+            self.remember(end)
+        }
+        panel.contentView = host
+        if let value = prefs.string(forKey: "position") { point = NSPointFromString(value) }
+        if testing {
+            model.report = demoReport()
+            model.compact = true
+            always = true
+            hidden = false
+            point = nil
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [self] in
+                print("compact", panel.isVisible, panel.frame, model.report.mode)
+                testDrag()
+                testClick(CGPoint(x: 108, y: 18))
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [self] in
+                    position()
+                    print("expanded", panel.frame)
+                    let ok = panel.frame.height > 400 && panel.frame.width >= 349
+                    precondition(!model.compact && ok)
+                    testDrag()
+                    testClick(CGPoint(x: 299, y: panel.frame.height - 29))
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [self] in
+                        position()
+                        print("return", panel.frame)
+                        exit(ok && panel.frame.height < 44 ? 0 : 1)
+                    }
+                }
+            }
+        }
+        appearance()
+        barText()
+        installTracking()
+    }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showCard()
+        return true
+    }
+
+    func appearance() {
+        let val = prefs.integer(forKey: "theme")
+        panel.appearance = val == 0 ? nil : NSAppearance(named: val == 1 ? .aqua : .darkAqua)
+    }
+    func barText() {
+        guard let b = bar.button else { return }
+        let r = model.report
+        let context = pct(r.current?.occupancy)
+        let cache = pct(r.current?.rate)
+        let h = pct(r.limits[300]?.remaining)
+        let w = pct(r.limits[10080]?.remaining)
+        let modes = [
+            "", " " + context, " 5h " + h + "  周 " + w,
+            " " + context + "  ⚡" + cache + "  5h " + h + "  周 " + w,
+        ]
+        b.image = NSImage(systemSymbolName: "waveform.path.ecg", accessibilityDescription: "Codex 用量")
+        b.imagePosition = .imageLeading
+        b.title = modes[min(3, max(0, prefs.integer(forKey: "barMode")))]
+        b.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        b.toolTip =
+            "Codex · " + (r.chat?.title ?? "等待会话") + "\n上下文 " + context + "   缓存命中 " + cache + "\n5 小时剩余 " + h
+            + "   本周剩余 " + w + "\n左击展开，右击设置"
+    }
+    func setHide(_ flag: Bool) {
+        hidden = flag
+        prefs.set(flag, forKey: "hidden")
+        refreshFocus()
+    }
+    func toggle() {
+        model.compact.toggle()
+        if !testing { prefs.set(!model.compact, forKey: "expanded") }
+        if model.compact {
+            inspectUntil = .distantPast
+            if !testing && !foreground { refreshFocus() }
+        }
+        layoutSize = nil
+        position()
+        DispatchQueue.main.async {
+            self.layoutSize = nil
+            self.position()
+        }
+        if !testing { scheduleData(after: 0.02) }
+    }
+    func showCard() {
+        inspectUntil = foreground && panel.isVisible ? .distantPast : .distantFuture
+        setHide(false)
+        if model.compact { toggle() }
+    }
+    @objc func status() {
+        if NSApp.currentEvent?.type == .rightMouseUp {
+            menu(false, fromBar: true)
+        } else if panel.isVisible && !model.compact {
+            toggle()
+        } else {
+            showCard()
+        }
+    }
+    func menu(_ sessions: Bool, fromBar: Bool = false) {
+        let m = NSMenu()
+        func add(_ title: String, _ id: String, _ on: Bool = false) {
+            let i = m.addItem(withTitle: title, action: #selector(act(_:)), keyEquivalent: "")
+            i.target = self
+            i.representedObject = id
+            i.state = on ? .on : .off
+        }
+        if sessions {
+            add("自动跟随 Codex 会话", "auto", pin.isEmpty)
+            m.addItem(.separator())
+            for c in model.report.chats {
+                add(String(c.title.prefix(34)) + "  ·  " + String(c.id.prefix(8)), "pin:" + c.id, pin == c.id)
+            }
+        } else {
+            add(hidden ? "显示悬浮窗" : "隐藏悬浮窗", "hide")
+            add(model.compact ? "展开面板" : "收起为状态条", "toggle")
+            add("切换或锁定会话…", "pick")
+            add("在其他应用上方也显示", "always", always)
+            add("恢复贴靠窗口", "reset")
+            m.addItem(.separator())
+            m.addItem(withTitle: "菜单栏显示", action: nil, keyEquivalent: "")
+            for (n, k) in ["仅图标", "上下文占用", "两项剩余额度", "全部四项"].enumerated() {
+                add(k, "bar" + String(n), prefs.integer(forKey: "barMode") == n)
+            }
+            m.addItem(.separator())
+            for (n, k) in ["跟随系统外观", "浅色", "深色"].enumerated() {
+                add(k, "theme" + String(n), prefs.integer(forKey: "theme") == n)
+            }
+            m.addItem(.separator())
+            add("登录时启动", "login", SMAppService.mainApp.status == .enabled)
+            add("退出 Codex 用量", "quit")
+        }
+        if fromBar, let b = bar.button {
+            m.popUp(positioning: nil, at: NSPoint(x: 0, y: b.bounds.maxY + 4), in: b)
+        } else {
+            m.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+        }
+    }
+    @objc func act(_ item: NSMenuItem) {
+        guard let id = item.representedObject as? String else { return }
+        switch id {
+        case "hide": if hidden { showCard() } else { setHide(true) }
+        case "always":
+            always.toggle()
+            prefs.set(always, forKey: "always")
+            inspectUntil = .distantPast
+        case "reset":
+            point = nil
+            fraction = nil
+            prefs.removeObject(forKey: "position")
+            prefs.removeObject(forKey: "anchorFraction")
+            position()
+        case "toggle": if hidden { showCard() } else { toggle() }
+        case "pick": DispatchQueue.main.async { self.menu(true) }
+        case "quit": NSApp.terminate(nil)
+        case "login":
+            do {
+                if SMAppService.mainApp.status == .enabled {
+                    try SMAppService.mainApp.unregister()
+                } else if SMAppService.mainApp.status == .requiresApproval {
+                    SMAppService.openSystemSettingsLoginItems()
+                } else {
+                    try SMAppService.mainApp.register()
+                }
+            } catch { NSAlert(error: error).runModal() }
+        default:
+            if id.hasPrefix("theme") {
+                prefs.set(Int(id.suffix(1)), forKey: "theme")
+                appearance()
+            } else if id.hasPrefix("bar") {
+                prefs.set(Int(id.suffix(1)), forKey: "barMode")
+                barText()
+            } else {
+                pin = id == "auto" ? "" : String(id.dropFirst(4))
+                prefs.set(pin, forKey: "pin")
+            }
+        }
+        generation &+= 1
+        refreshFocus()
+        scheduleData(after: 0)
+    }
+}
+let application = NSApplication.shared
+application.setActivationPolicy(.accessory)
+if CommandLine.arguments.contains("--test") {
+    try MainActor.assumeIsolated {
+        let model = Model()
+        let data = demoReport()
+        model.report = data
+        print(
+            data.mode, data.chat?.id.prefix(8) ?? "", data.chats.count, data.samples.count, data.days,
+            pct(data.current?.occupancy, dec: true), pct(data.current?.rate, dec: true),
+            pct(data.limits[300]?.remaining), pct(data.limits[10080]?.remaining))
+        for compact in [false, true] {
+            model.compact = compact
+            for dark in [true, false] {
+                let renderer = ImageRenderer(
+                    content: Viewer(model: model).environment(\.colorScheme, dark ? .dark : .light))
+                renderer.scale = 2
+                let rep = NSBitmapImageRep(cgImage: renderer.cgImage!)
+                let file = "build/\(compact ? "strip":"panel")-\(dark ? "dark":"light").png"
+                try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: file))
+            }
+        }
+    }
+    exit(0)
+}
+let controller = App()
+application.delegate = controller
+application.run()
