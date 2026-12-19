@@ -12,7 +12,6 @@ final class StatusPanel {
     private var global: Any?
     private var epoch = 0
     private(set) var opened = false
-    private(set) var suppressesOverlay = false
     var menuTracking = false
     private weak var owner: App?
 
@@ -24,17 +23,13 @@ final class StatusPanel {
         viewModel.hide = viewModel.toggle
         viewModel.options = { [weak app] in app?.menu(false) }
         viewModel.pick = { [weak app] in app?.menu(true) }
-        viewModel.changeLength = { [weak self, weak app] in
-            self?.close()
-            app?.switchLength()
-        }
-        viewModel.selectChart = { [weak app, weak self] mode in
-            app?.model.selectChart(mode)
-            self?.sync()
-        }
-        viewModel.selectGroup = { [weak app, weak self] group in
-            app?.chooseGroup(group)
-            self?.sync()
+        viewModel.chart = UsageMode(rawValue: prefs.string(forKey: "statusChart") ?? "") ?? app.model.chart
+        viewModel.selectChart = { [weak self] mode in
+            guard let self else { return }
+            withAnimation(Motion.reduced ? nil : .smooth(duration: Motion.chart)) {
+                self.viewModel.chart = mode
+            }
+            if self.owner?.testing == false { prefs.set(mode.rawValue, forKey: "statusChart") }
         }
         window.level = .popUpMenu
         window.animationBehavior = .none
@@ -63,7 +58,9 @@ final class StatusPanel {
                 return event
             }
             if event.window === self.window || self.isStatusClick(event) { return event }
-            if self.opened { self.close() } else if event.window !== app.panel { app.collapseOutside() }
+            if event.window === app.panel { return event }
+            self.close()
+            app.collapseOutside()
             return event
         }
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -84,8 +81,6 @@ final class StatusPanel {
     func sync() {
         guard let app = owner else { return }
         viewModel.report = app.model.report
-        viewModel.shortGroup = app.model.shortGroup
-        viewModel.chart = app.model.chart
         window.appearance = app.panel.appearance
     }
     static func placement(anchor: CGRect, screen: CGRect, size: CGSize) -> CGRect {
@@ -95,7 +90,7 @@ final class StatusPanel {
     }
     func toggle() {
         if opened {
-            close(fromIcon: true)
+            close()
             return
         }
         guard let app = owner, let b = app.bar.button, let w = b.window,
@@ -103,11 +98,8 @@ final class StatusPanel {
         else { return }
         epoch &+= 1
         let reversing = window.isVisible
-        suppressesOverlay = true
         opened = true
         sync()
-        app.panel.cancelPendingClick()
-        if app.panel.isVisible { app.conceal() }
         var anchor = w.convertToScreen(b.convert(b.bounds, to: nil))
         var display = screen
         // Hidden-item menu bar utilities can temporarily host the button off-screen.
@@ -145,7 +137,7 @@ final class StatusPanel {
         }
         app.scheduleData(after: 0.02)
     }
-    func close(fromIcon: Bool = false) {
+    func close() {
         guard opened else { return }
         opened = false
         epoch &+= 1
@@ -155,22 +147,10 @@ final class StatusPanel {
         }
         window.ignoresMouseEvents = true
         let ticket = epoch
-        let restore = { [weak self] in
-            guard let self, self.epoch == ticket else { return }
-            self.suppressesOverlay = false
-            if self.owner?.testing == false { self.owner?.refreshFocus() }
-        }
         let finish = { [weak self] in
             guard let self, self.epoch == ticket else { return }
             self.window.orderOut(nil)
             self.window.ignoresMouseEvents = false
-            // Keep the HUD out of the gap between successive icon presses.
-            // Reopening invalidates this callback without delaying the button.
-            if fromIcon {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.14, execute: restore)
-            } else {
-                restore()
-            }
         }
         guard !Motion.reduced, let layer = content.layer else {
             finish()

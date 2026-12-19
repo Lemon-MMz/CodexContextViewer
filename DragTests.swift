@@ -283,12 +283,26 @@ extension App {
         }
         precondition(statusPanel.isStatusClick(screenPress(frame.midX)))
         precondition(!statusPanel.isStatusClick(screenPress(frame.maxX + 5)))
+        model.compact = false
+        model.shortened = true
+        model.chart = .total
+        position()
+        let original = panel.frame
+        func verifyOverlay() {
+            precondition(panel.isVisible && panel.frame == original)
+            precondition(!model.compact && model.shortened && model.chart == .total)
+        }
+        verifyOverlay()
         let start = CACurrentMediaTime()
         status()
         let popup = statusPanel.window
         print("First status action ms", 1000 * (CACurrentMediaTime() - start), popup.frame)
         await delay()
         precondition(statusPanel.opened && popup.isVisible && popup.frame.width >= 349)
+        statusPanel.viewModel.selectChart(.fresh)
+        statusPanel.sync()
+        precondition(statusPanel.viewModel.chart == .fresh)
+        verifyOverlay()
         func send(_ w: NSWindow, _ point: CGPoint) {
             for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 NSApp.postEvent(
@@ -310,17 +324,19 @@ extension App {
             status()
             try? await Task.sleep(nanoseconds: 45_000_000)
             status()
-            precondition(statusPanel.suppressesOverlay)
+            verifyOverlay()
             try? await Task.sleep(nanoseconds: 45_000_000)
         }
         status()
         try? await Task.sleep(nanoseconds: 320_000_000)
-        precondition(statusPanel.opened && popup.isVisible && statusPanel.suppressesOverlay)
+        precondition(statusPanel.opened && popup.isVisible)
         precondition(statusPanel.content.alphaValue == 1)
         status()
         try? await Task.sleep(nanoseconds: 380_000_000)
-        precondition(!popup.isVisible && !statusPanel.suppressesOverlay)
-        print("PASS rapid reversals and final overlay release")
+        precondition(!popup.isVisible)
+        verifyOverlay()
+        print("PASS rapid reversals, independent overlay geometry and charts")
+        panel.orderOut(nil)
         status()
         await delay()
         let other = NSPanel(
@@ -331,6 +347,7 @@ extension App {
         await delay()
         other.orderOut(nil)
         precondition(!statusPanel.opened && !popup.isVisible, "outside")
+        precondition(!panel.isVisible)
         print("PASS menu placement, title, icon and outside click")
         exit(0)
     }

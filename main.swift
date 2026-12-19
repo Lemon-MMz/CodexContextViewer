@@ -367,7 +367,7 @@ final class App: NSObject, NSApplicationDelegate {
         }
     }
     func collapseOutside() {
-        guard !testing, !statusPanel.opened, !statusPanel.menuTracking, panel.isVisible, !model.compact,
+        guard !testing, !statusPanel.menuTracking, panel.isVisible, !model.compact,
             !panel.tracking
         else { return }
         toggle()

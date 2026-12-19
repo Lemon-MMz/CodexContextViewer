@@ -386,7 +386,7 @@ struct Viewer: View {
                 }.buttonStyle(.plain).help(L("收起", "Collapse"))
                 icon("ellipsis.circle", L("设置", "Settings"), model.options)
                 icon("chevron.up", L("收起", "Collapse"), model.toggle)
-                icon("xmark", L("隐藏悬浮窗", "Hide overlay"), model.hide)
+                if !model.isStatusPanel { icon("xmark", L("隐藏悬浮窗", "Hide overlay"), model.hide) }
             }
             Button(action: model.pick) {
                 HStack(spacing: 6) {
@@ -453,24 +453,29 @@ struct Viewer: View {
             .font(.system(size: 13)).fixedSize()
             .background { if !hasGlassBacking { GlassBackground() } }
             .contextMenu {
-                Button(model.lengthAction, action: model.changeLength)
-                Menu(L("短条保留", "Short strip shows")) {
-                    ForEach(ShortGroup.allCases, id: \.self) { group in
-                        Button {
-                            model.selectGroup(group)
-                        } label: {
-                            if model.shortGroup == group {
-                                Label(group.title, systemImage: "checkmark")
-                            } else {
-                                Text(group.title)
+                if model.isStatusPanel {
+                    Button(L("选择会话", "Choose session"), action: model.pick)
+                    Button(L("收起菜单栏面板", "Close menu bar panel"), action: model.toggle)
+                } else {
+                    Button(model.lengthAction, action: model.changeLength)
+                    Menu(L("短条保留", "Short strip shows")) {
+                        ForEach(ShortGroup.allCases, id: \.self) { group in
+                            Button {
+                                model.selectGroup(group)
+                            } label: {
+                                if model.shortGroup == group {
+                                    Label(group.title, systemImage: "checkmark")
+                                } else {
+                                    Text(group.title)
+                                }
                             }
                         }
                     }
+                    Divider()
+                    Button(L("选择会话", "Choose session"), action: model.pick)
+                    Button(model.compact ? L("展开", "Expand") : L("收起", "Collapse"), action: model.toggle)
+                    Button(L("隐藏悬浮窗", "Hide overlay"), action: model.hide)
                 }
-                Divider()
-                Button(L("选择会话", "Choose session"), action: model.pick)
-                Button(model.compact ? L("展开", "Expand") : L("收起", "Collapse"), action: model.toggle)
-                Button(L("隐藏悬浮窗", "Hide overlay"), action: model.hide)
             }
     }
 }
