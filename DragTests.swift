@@ -31,15 +31,16 @@ extension App {
             try? await Task.sleep(nanoseconds: 380_000_000)
         }
         // Measure dispatch to state change, not the end of the animation.
+        // Both attached and detached strips must dispatch immediately (0 ms click delay).
         func timeDot(detached: Bool) async {
             let start = CACurrentMediaTime()
             testClick(CGPoint(x: 16, y: 19))
-            while !model.shortened && CACurrentMediaTime() - start < 0.45 {
+            while !model.shortened && CACurrentMediaTime() - start < 0.25 {
                 try? await Task.sleep(nanoseconds: 2_000_000)
             }
             let elapsed = CACurrentMediaTime() - start
             print("Single-click dispatch ms", detached ? "detached" : "attached", elapsed * 1000)
-            precondition(model.shortened && elapsed < (detached ? 0.32 : 0.15))
+            precondition(model.shortened && elapsed < 0.08)
             await settle()
             switchLength()
             await settle()
@@ -49,27 +50,24 @@ extension App {
         sendMouse(.leftMouseDown, grip)
         sendMouse(.leftMouseDragged, CGPoint(x: -48, y: 0))
         sendMouse(.leftMouseUp, grip)
+        precondition(model.detached && panel.frame.width > full.width + 20)
         await timeDot(detached: true)
-        restoreAnchor()
-        precondition(panel.frame == full && !model.shortened && model.compact)
-        // The second press cancels the pending click even if its release is late.
+        // Clicking the dynamic trailing ↗ button on the detached strip reattaches immediately.
+        testClick(CGPoint(x: panel.frame.width - 17, y: 19))
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        precondition(!model.detached && point == nil && panel.frame == full && !model.shortened && model.compact)
+        // Magnetic snap: dragging near the top-right anchor (<= 28 pt) snaps back cleanly.
         let spot = CGPoint(x: 100, y: 19)
         sendMouse(.leftMouseDown, spot)
-        sendMouse(.leftMouseDragged, CGPoint(x: 36, y: 0))
+        sendMouse(.leftMouseDragged, CGPoint(x: spot.x - 16, y: spot.y - 10))
         sendMouse(.leftMouseUp, spot)
-        testClick(spot)
-        try? await Task.sleep(nanoseconds: 35_000_000)
-        sendMouse(.leftMouseDown, spot, count: 2)
-        await settle()
-        precondition(model.compact && point != nil)
-        sendMouse(.leftMouseUp, spot, count: 2)
-        precondition(model.compact && point == nil && panel.frame == full)
-        print("PASS immediate click, count reset, late release")
+        precondition(!model.detached && point == nil && panel.frame == full)
+        print("PASS 0ms single-click (attached & detached), dynamic reattach button, and magnetic snap")
         testClick(CGPoint(x: 16, y: 19))
         await settle()
         verifyShort(.session)
         testDrag()
-        testReattach()
+        await testReattach()
         let menuItem = NSMenuItem()
         menuItem.representedObject = "half.quotas"
         act(menuItem)
@@ -170,34 +168,75 @@ extension App {
             precondition(unexpected == 0 && model.compact == compact && !panel.tracking)
             point = oldPoint
             fraction = oldFraction
+            model.detached = !model.isStatusPanel && (oldPoint != nil || oldFraction != nil)
+            layoutSize = nil
+            host.layoutSubtreeIfNeeded()
             position()
         }
         print("drag tests passed", positions.count)
     }
-    func testReattach() {
+    @MainActor func testReattach() async {
         let start = panel.frame
         let compact = model.compact
-        let spots =
-            compact
-            ? [CGPoint(x: 108, y: 18), CGPoint(x: 15, y: 18)]
-            : [
-                CGPoint(x: 105, y: 220), CGPoint(x: 320, y: start.height - 28),
-                CGPoint(x: 120, y: start.height - 64),
-            ]
+        if compact {
+            // Strip mode: detached shows trailing ↗ button; clicking it reattaches cleanly,
+            // and releasing within the 28pt magnetic zone snaps back automatically.
+            let spot = CGPoint(x: 108, y: 18)
+            sendMouse(.leftMouseDown, spot)
+            sendMouse(.leftMouseDragged, CGPoint(x: spot.x - 74, y: spot.y - 27))
+            sendMouse(.leftMouseUp, spot)
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            precondition(
+                point != nil && model.detached && panel.frame.width > start.width + 20,
+                "Expected detached strip width > \(start.width + 20), got \(panel.frame.width), detached=\(model.detached)"
+            )
+            testClick(CGPoint(x: panel.frame.width - 17, y: 18))
+            try? await Task.sleep(nanoseconds: 80_000_000)
+            precondition(
+                point == nil && fraction == nil && !model.detached && panel.frame == start
+                    && model.compact == compact && panel.isVisible,
+                "Expected reattached strip after clicking ↗: point=\(String(describing: point)) frame=\(panel.frame) start=\(start)"
+            )
+            // Drag out then drag back within magnetic snap radius.
+            sendMouse(.leftMouseDown, spot)
+            sendMouse(.leftMouseDragged, CGPoint(x: spot.x - 74, y: spot.y - 27))
+            sendMouse(.leftMouseUp, spot)
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            precondition(model.detached)
+            let snapStart = CGPoint(x: 108, y: 18)
+            sendMouse(.leftMouseDown, snapStart)
+            sendMouse(.leftMouseDragged, CGPoint(x: snapStart.x + 64, y: snapStart.y + 20))
+            sendMouse(.leftMouseUp, snapStart)
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            precondition(
+                point == nil && !model.detached && panel.frame == start,
+                "Expected magnetic snap back to start: point=\(String(describing: point)) frame=\(panel.frame) start=\(start)"
+            )
+            print("strip reattach button and magnetic snap passed")
+            return
+        }
+        // Expanded card mode: native full-interval double-click on title bar & card body,
+        // plus one-click header ↗ reattach button.
+        let spots = [
+            CGPoint(x: 120, y: start.height - 28),
+            CGPoint(x: 105, y: 220),
+        ]
         for spot in spots {
             sendMouse(.leftMouseDown, spot)
             sendMouse(.leftMouseDragged, CGPoint(x: spot.x - 74, y: spot.y - 27))
             sendMouse(.leftMouseUp, spot)
-            precondition(point != nil && panel.frame != start)
-            testClick(spot)
+            precondition(point != nil && model.detached && panel.frame != start)
+            let t0 = ProcessInfo.processInfo.systemUptime
+            sendMouse(.leftMouseDown, spot, count: 1, timestamp: t0)
+            sendMouse(.leftMouseUp, spot, count: 1, timestamp: t0 + 0.04)
             precondition(panel.frame != start && model.compact == compact)
-            // Also simulate a trackpad reporting two individual clicks.
-            let shifted = CGPoint(x: spot.x + 5, y: spot.y - 2)
-            sendMouse(.leftMouseDown, shifted, count: 1)
-            sendMouse(.leftMouseUp, shifted, count: 1)
+            // Simulate a 220 ms trackpad tap-to-click double-tap with slight drift (count resets to 1).
+            let shifted = CGPoint(x: spot.x + 6, y: spot.y - 2)
+            sendMouse(.leftMouseDown, shifted, count: 1, timestamp: t0 + 0.26)
+            sendMouse(.leftMouseUp, shifted, count: 1, timestamp: t0 + 0.30)
             precondition(
-                point == nil && fraction == nil && panel.frame == start && model.compact == compact
-                    && panel.isVisible)
+                point == nil && fraction == nil && !model.detached && panel.frame == start
+                    && model.compact == compact && panel.isVisible)
         }
         // Dragging on the second press must win over reattachment.
         let spot = spots[0]
@@ -210,12 +249,15 @@ extension App {
         sendMouse(.leftMouseUp, spot, count: 2)
         precondition(point != nil && panel.frame.minX < start.minX - 90 && model.compact == compact)
         restoreAnchor()
-        print("double-click and second-press drag passed", spots.count)
+        print("expanded double-click (220ms trackpad gap) and second-press drag passed", spots.count)
     }
-    func sendMouse(_ type: NSEvent.EventType, _ pt: CGPoint, count: Int = 1) {
+    func sendMouse(
+        _ type: NSEvent.EventType, _ pt: CGPoint, count: Int = 1,
+        timestamp: TimeInterval = ProcessInfo.processInfo.systemUptime
+    ) {
         panel.sendEvent(
             NSEvent.mouseEvent(
-                with: type, location: pt, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                with: type, location: pt, modifierFlags: [], timestamp: timestamp,
                 windowNumber: panel.windowNumber, context: nil, eventNumber: 1, clickCount: count, pressure: 1
             )!)
     }

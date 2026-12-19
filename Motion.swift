@@ -164,12 +164,20 @@ final class PanelSurface: NSView {
             settle()
         }
         let old = w.frame
-        if returning && !Motion.reduced && w.isVisible && old.size == target.size
-            && old.origin != target.origin,
+        if returning && !Motion.reduced && w.isVisible && old.origin != target.origin,
             let screen = w.screen, screen.frame.contains(target)
         {
+            var startOrigin = old.origin
+            if old.size != target.size {
+                w.setFrame(CGRect(origin: startOrigin, size: target.size), display: false)
+                w.invalidateShadow()
+                let local = CGRect(origin: .zero, size: target.size)
+                if host.frame != local { host.frame = local }
+                if backing.frame != local { backing.frame = local }
+                startOrigin = w.frame.origin
+            }
             let link = screen.displayLink(target: self, selector: #selector(stepReturn(_:)))
-            flight = (old.origin, target.origin, CACurrentMediaTime())
+            flight = (startOrigin, target.origin, CACurrentMediaTime())
             returnLink = link
             link.add(to: .main, forMode: .common)
             return

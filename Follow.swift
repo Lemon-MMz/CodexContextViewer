@@ -319,25 +319,58 @@ extension App {
         surface.clearVisibilityAnimation()
         panel.ignoresMouseEvents = false
     }
+    func defaultAnchorPoint() -> CGPoint? {
+        let rect = win ?? NSScreen.main?.visibleFrame ?? .zero
+        let screen = NSScreen.screens.max { a, b in
+            func area(_ s: NSScreen) -> CGFloat {
+                let r = s.visibleFrame.intersection(rect)
+                return r.width * r.height
+            }
+            return area(a) < area(b)
+        }
+        guard let bounds = screen?.visibleFrame else { return nil }
+        let use = rect.intersection(bounds)
+        return CGPoint(
+            x: use.isEmpty ? bounds.maxX - 16 : use.maxX - 16,
+            y: use.isEmpty ? bounds.maxY - 12 : use.maxY - 60)
+    }
     func remember(_ end: CGPoint) {
-        point = end
+        // Magnetic snap: releasing near the default top-right anchor reattaches cleanly.
+        if let home = defaultAnchorPoint(), hypot(end.x - home.x, end.y - home.y) <= 28 {
+            restoreAnchor()
+            return
+        }
+        let wasDetached = model.detached
+        let oldWidth = panel.frame.width
+        var targetEnd = end
+        if !wasDetached && !model.isStatusPanel {
+            model.detached = true
+            layoutSize = nil
+            host.layoutSubtreeIfNeeded()
+            let newWidth = ceil(host.fittingSize.width)
+            // Keep the strip's left edge steady under the pointer as the trailing ↗ button appears.
+            if model.compact && newWidth > oldWidth {
+                targetEnd.x += newWidth - oldWidth
+            }
+        }
+        let w = layoutSize?.width ?? ceil(host.fittingSize.width)
+        let h = layoutSize?.height ?? ceil(host.fittingSize.height)
+        point = targetEnd
         didCheckLegacyPoint = true
-        if !testing { prefs.set(NSStringFromPoint(end), forKey: "position") }
-        if let rect = win, rect.width > panel.frame.width + 12, rect.height > panel.frame.height + 12,
-            rect.intersects(
-                CGRect(
-                    x: end.x - panel.frame.width, y: end.y - panel.frame.height, width: panel.frame.width,
-                    height: panel.frame.height))
+        if !testing { prefs.set(NSStringFromPoint(targetEnd), forKey: "position") }
+        if let rect = win, rect.width > w + 12, rect.height > h + 12,
+            rect.intersects(CGRect(x: targetEnd.x - w, y: targetEnd.y - h, width: w, height: h))
         {
             let f = CGPoint(
-                x: (end.x - rect.minX - panel.frame.width) / (rect.width - panel.frame.width),
-                y: (rect.maxY - end.y) / (rect.height - panel.frame.height))
+                x: (targetEnd.x - rect.minX - w) / (rect.width - w),
+                y: (rect.maxY - targetEnd.y) / (rect.height - h))
             fraction = f
             if !testing { prefs.set(NSStringFromPoint(f), forKey: "anchorFraction") }
         } else {
             fraction = nil
             if !testing { prefs.removeObject(forKey: "anchorFraction") }
         }
+        if !wasDetached && model.detached { position() }
     }
 
     func position(outgoing: CGImage? = nil, returning: Bool = false) {

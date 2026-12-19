@@ -98,8 +98,8 @@ open "build/Codex Context Viewer.app"
 | **Click a strip metric** | Open the detail view. Click its title or outside it to return to the previous strip width. |
 | **Click the macOS menu bar icon** | Open a separate panel below the icon. Click the icon again, the panel title, or anywhere outside to dismiss it. |
 | **Appearance** | The strip, panel and menu bar share one glass style. Choose Light, Dark or System. macOS 26+ uses Liquid Glass. Older macOS versions use system material. |
-| **Drag anywhere (≥ 4 pt)** | Reposition freely. Drop overlapping the host window to follow relatively; drop outside to pin to screen coordinates |
-| **Double-click after manual move** | Smoothly glide back to the top-right anchor of the host window without changing expansion state |
+| **Drag anywhere (≥ 4 pt)** | Reposition freely. Drop overlapping the host window to follow relatively; drop outside to pin to screen coordinates; release within 28 pt of the top-right anchor to **magnetically snap back** |
+| **Return to top-right anchor** | Click the dynamic **`↗`** button that appears whenever the strip or panel is detached, drag near the top-right corner to magnet-snap, or **double-click** the expanded panel's title bar / non-button body (uses full native macOS double-click speed, with 0 ms single-click delay everywhere) |
 | **Click the session title** | Lock onto a specific session or switch back to automatic window following |
 | **Switch `Fresh` / `Total` / `7 days`** | Toggle chart modes (persisted across restarts); hover bars or quota bars for exact numbers and reset timestamps |
 

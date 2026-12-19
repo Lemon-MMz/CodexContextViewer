@@ -291,6 +291,7 @@ final class Model: ObservableObject {
     @Published var report = Report()
     @Published var compact = true
     var isStatusPanel = false
+    @Published var detached = false
     @Published var shortened = false
     @Published var shortGroup = ShortGroup.session
     @Published var chart = UsageMode.fresh
@@ -299,7 +300,7 @@ final class Model: ObservableObject {
     var selectChart: (UsageMode) -> Void = { _ in }
     var shortVisible: Bool { compact && shortened }
     var lengthAction: String { shortVisible ? L("恢复完整状态条", "Show full strip") : L("缩为短条", "Use short strip") }
-    var toggle: () -> Void = {}, options: () -> Void = {}, pick: () -> Void = {}, hide: () -> Void = {}
+    var toggle: () -> Void = {}, options: () -> Void = {}, pick: () -> Void = {}, hide: () -> Void = {}, reattach: () -> Void = {}
 }
 struct Viewer: View {
     @ObservedObject var model: Model
@@ -312,7 +313,8 @@ struct Viewer: View {
         HStack(spacing: model.shortVisible ? 2 : 4) {
             Donut(number: val, tint: tint)
             Text(label).font(.system(size: 11, weight: .medium)).foregroundStyle(
-                Color.primary.opacity(0.87))
+                Color.primary.opacity(0.87)
+            ).lineLimit(1).fixedSize(horizontal: true, vertical: false)
             Text(pct(val)).font(.system(size: 12, weight: .semibold, design: .rounded)).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.85)
                 .frame(width: 36, alignment: .leading)
@@ -332,10 +334,20 @@ struct Viewer: View {
         }.buttonStyle(.plain).accessibilityLabel(model.lengthAction)
             .help(
                 L("单击", "Click to ") + model.lengthAction
-                    + L("，按住拖动，双击恢复贴靠", " · Drag to move · Double-click to reattach"))
+                    + L("，按住拖动", " · Drag to move"))
+    }
+    var stripReattach: some View {
+        Button(action: model.reattach) {
+            Image(systemName: "arrow.up.right").font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(mint)
+                .frame(width: 22, height: 30).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .accessibilityLabel(L("恢复贴靠右上角", "Reattach to top-right"))
+            .help(L("恢复贴靠窗口右上角", "Reattach to top-right anchor"))
     }
     var strip: some View {
         let short = model.shortVisible
+        let showReattach = !model.isStatusPanel && model.detached
         let first = !short || model.shortGroup == .session
         let last = !short || model.shortGroup == .quotas
         let label =
@@ -346,7 +358,7 @@ struct Viewer: View {
             : L("上下文占用、缓存命中率、5 小时剩余、周剩余", "Context used, cache hits, 5-hour and weekly limits remaining")
         let hint =
             "\(r.chat?.title ?? L("等待会话", "Waiting for a session")) · \(r.mode)\n\(label)\n"
-            + L("单击展开，双击恢复贴靠", "Click to expand · Double-click to reattach")
+            + L("单击展开，按住拖动", "Click to expand · Drag to move")
         return HStack(spacing: short ? 3 : (useChinese ? 6 : 10)) {
             grip
             Button(action: model.toggle) {
@@ -369,21 +381,41 @@ struct Viewer: View {
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain)
                 .help(hint)
-        }.padding(.leading, short ? 5 : 7).padding(.trailing, short ? 6 : 14).frame(
-            width: short ? 210 : 419, height: 38, alignment: .leading)
+            if showReattach {
+                Spacer(minLength: 0)
+                stripReattach
+            }
+        }.padding(.leading, short ? 5 : 7).padding(.trailing, showReattach ? 7 : (short ? 6 : 14)).frame(
+            width: (short ? 210 : 419) + (showReattach ? 30 : 0), height: 38, alignment: .leading)
     }
     var card: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 4) {
                 if !model.isStatusPanel { grip }
-                Button(action: model.toggle) {
+                if model.isStatusPanel {
+                    Button(action: model.toggle) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "waveform.path.ecg").font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(mint)
+                            Text(L("Codex 用量", "Codex Usage")).font(.system(size: 15, weight: .semibold))
+                            Spacer()
+                        }.frame(height: 30).contentShape(Rectangle())
+                    }.buttonStyle(.plain).help(L("收起", "Collapse"))
+                } else {
                     HStack(spacing: 4) {
                         Image(systemName: "waveform.path.ecg").font(.system(size: 17, weight: .semibold))
                             .foregroundStyle(mint)
                         Text(L("Codex 用量", "Codex Usage")).font(.system(size: 15, weight: .semibold))
                         Spacer()
                     }.frame(height: 30).contentShape(Rectangle())
-                }.buttonStyle(.plain).help(L("收起", "Collapse"))
+                        .help(
+                            model.detached
+                                ? L("拖动移动，双击恢复贴靠右上角", "Drag to move · Double-click to reattach")
+                                : L("拖动移动", "Drag to move"))
+                }
+                if !model.isStatusPanel && model.detached {
+                    icon("arrow.up.right", L("恢复贴靠右上角", "Reattach to top-right"), model.reattach)
+                }
                 icon("ellipsis.circle", L("设置", "Settings"), model.options)
                 icon("chevron.up", L("收起", "Collapse"), model.toggle)
                 if !model.isStatusPanel { icon("xmark", L("隐藏悬浮窗", "Hide overlay"), model.hide) }

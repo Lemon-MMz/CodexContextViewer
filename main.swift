@@ -7,17 +7,13 @@ class FloatPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     var prepareForInput: () -> Void = {}
     var didMovePanel: ((CGPoint) -> Void)?
-    var canReattach: () -> Bool = { false }
+    var canDoubleClickReattach: (CGPoint) -> Bool = { _ in false }
     var reattach: () -> Void = {}
-    private var pendingClick: (down: NSEvent, up: NSEvent, origin: CGPoint, interval: TimeInterval)?
-    private var clickTimer: Timer?
+    private var lastReattachTap: (time: TimeInterval, location: CGPoint)?
     private var secondPress = false
-    private var lastImmediate: (time: TimeInterval, location: CGPoint)?
 
     func cancelPendingClick() {
-        clickTimer?.invalidate()
-        clickTimer = nil
-        pendingClick = nil
+        lastReattachTap = nil
         secondPress = false
     }
 
@@ -25,21 +21,6 @@ class FloatPanel: NSPanel {
         // Keep mouse-up available to AppKit controls that track synchronously.
         NSApp.postEvent(up, atStart: true)
         super.sendEvent(down)
-    }
-
-    private func waitForSecondClick(_ down: NSEvent, _ up: NSEvent) {
-        // Only a user-positioned overlay has a double-click action.
-        // Count from release so that a longer first press still works.
-        let interval = min(NSEvent.doubleClickInterval, 0.17)
-        pendingClick = (down, up, start, interval)
-        let timer = Timer(timeInterval: interval, repeats: false) { [weak self] fired in
-            guard let self, let click = self.pendingClick, self.clickTimer === fired else { return }
-            self.cancelPendingClick()
-            guard self.isVisible, self.press == nil else { return }
-            self.deliverClick(click.down, click.up)
-        }
-        clickTimer = timer
-        RunLoop.main.add(timer, forMode: .common)
     }
 
     private var press: NSEvent?
@@ -50,6 +31,9 @@ class FloatPanel: NSPanel {
 
     // Hold the press until a drag is distinguishable from a click. A button
     // never sees a mouse-down when the user moves the panel over it.
+    // All single clicks are delivered immediately (0 ms delay); double-click
+    // reattachment only runs on non-button zones (expanded title bar & card body)
+    // using the full native macOS doubleClickInterval.
     override func sendEvent(_ event: NSEvent) {
         if event.type == .leftMouseDown || event.type == .rightMouseDown {
             prepareForInput()
@@ -57,28 +41,19 @@ class FloatPanel: NSPanel {
         switch event.type {
         case .leftMouseDown:
             let location = convertPoint(toScreen: event.locationInWindow)
-            // Native clickCount can restart at 1 after a small pointer drift or
-            // a panel move. Use the two real presses, never a preceding drag.
-            // The first click on an attached strip is immediate. Swallow
-            // a rapid repeat at the same point rather than clicking through
-            // to a control that just appeared beneath the cursor.
-            let repeatOnAttached =
-                lastImmediate.map { last in
-                    let dt = event.timestamp - last.time
-                    return !canReattach() && dt >= 0 && dt <= 0.18
-                        && hypot(location.x - last.location.x, location.y - last.location.y) <= 8
-                } ?? false
-            lastImmediate = nil
+            let eligible = canDoubleClickReattach(event.locationInWindow)
+            let interval = max(NSEvent.doubleClickInterval, 0.35)
             let isDouble =
-                pendingClick.map { first in
-                    let dt = event.timestamp - first.up.timestamp
-                    let distance = hypot(location.x - first.origin.x, location.y - first.origin.y)
-                    return dt >= 0 && dt <= first.interval && (event.clickCount >= 2 || distance <= 8)
-                } ?? false
-            cancelPendingClick()
+                eligible
+                && (lastReattachTap.map { first in
+                    let dt = event.timestamp - first.time
+                    let distance = hypot(location.x - first.location.x, location.y - first.location.y)
+                    return dt >= 0 && dt <= interval && (event.clickCount >= 2 || distance <= 10)
+                } ?? false)
+            if !eligible || isDouble { lastReattachTap = nil }
             press = nil
             guard !event.modifierFlags.contains(.control) else { break }
-            secondPress = isDouble || repeatOnAttached
+            secondPress = isDouble
             press = event
             start = location
             original = frame.origin
@@ -91,6 +66,7 @@ class FloatPanel: NSPanel {
             let dy = cursor.y - start.y
             if !moving && hypot(dx, dy) < 4 { return }
             moving = true
+            lastReattachTap = nil
             var next = CGPoint(x: original.x + dx, y: original.y + dy)
             if let area = (NSScreen.screens.first { $0.frame.contains(cursor) } ?? screen)?.visibleFrame {
                 next.x = max(area.minX, min(area.maxX - frame.width, next.x))
@@ -104,19 +80,22 @@ class FloatPanel: NSPanel {
             if moving {
                 moving = false
                 secondPress = false
+                lastReattachTap = nil
                 didMovePanel?(CGPoint(x: frame.maxX, y: frame.maxY))
             } else if secondPress {
                 secondPress = false
-                if canReattach() { reattach() }
-            } else if canReattach() {
-                waitForSecondClick(down, event)
+                lastReattachTap = nil
+                if canDoubleClickReattach(event.locationInWindow) { reattach() }
             } else {
-                lastImmediate = (event.timestamp, start)
+                if canDoubleClickReattach(event.locationInWindow) {
+                    lastReattachTap = (event.timestamp, start)
+                } else {
+                    lastReattachTap = nil
+                }
                 deliverClick(down, event)
             }
             return
         case .rightMouseDown, .otherMouseDown:
-            lastImmediate = nil
             cancelPendingClick()
         default: break
         }
@@ -182,16 +161,21 @@ final class App: NSObject, NSApplicationDelegate {
         model.options = { [weak self] in self?.menu(false) }
         model.pick = { [weak self] in self?.menu(true) }
         model.hide = { [weak self] in self?.setHide(true) }
+        model.reattach = { [weak self] in self?.restoreAnchor() }
         panel.isMovableByWindowBackground = false
         panel.didMovePanel = { [weak self] end in
             guard let self else { return }
             self.remember(end)
         }
-        panel.canReattach = { [weak self] in self?.point != nil || self?.fraction != nil }
+        panel.canDoubleClickReattach = { [weak self] pt in
+            guard let self else { return false }
+            return self.canDoubleClickReattach(at: pt)
+        }
         panel.reattach = { [weak self] in self?.restoreAnchor() }
         panel.prepareForInput = { [weak self] in self?.surface.settle() }
         panel.contentView = surface
         if let value = prefs.string(forKey: "position") { point = NSPointFromString(value) }
+        model.detached = !model.isStatusPanel && (point != nil || fraction != nil)
         if CommandLine.arguments.contains("--status-test") {
             testing = true
             model.report = demoReport()
@@ -207,25 +191,27 @@ final class App: NSObject, NSApplicationDelegate {
             always = true
             hidden = false
             point = nil
+            fraction = nil
+            model.detached = false
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [self] in
-                print("compact", panel.isVisible, panel.frame, model.report.mode)
-                testDrag()
-                testReattach()
-                testClick(CGPoint(x: 108, y: 18))
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.40) { [self] in
+                Task { @MainActor in
+                    print("compact", panel.isVisible, panel.frame, model.report.mode)
+                    testDrag()
+                    await testReattach()
+                    testClick(CGPoint(x: 108, y: 18))
+                    try? await Task.sleep(nanoseconds: 400_000_000)
                     position()
                     print("expanded", panel.frame)
                     let ok = panel.frame.height > 400 && panel.frame.width >= 349
                     precondition(!model.compact && ok)
                     testDrag()
-                    testReattach()
+                    await testReattach()
                     testClick(CGPoint(x: 299, y: panel.frame.height - 29))
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.40) { [self] in
-                        position()
-                        print("return", panel.frame)
-                        precondition(ok && panel.frame.height < 44)
-                        Task { @MainActor in await self.testShortStrip() }
-                    }
+                    try? await Task.sleep(nanoseconds: 400_000_000)
+                    position()
+                    print("return", panel.frame)
+                    precondition(ok && panel.frame.height < 44)
+                    await self.testShortStrip()
                 }
             }
         }
@@ -269,12 +255,33 @@ final class App: NSObject, NSApplicationDelegate {
             + L("   本周剩余 ", "   Weekly left ") + w
             + L("\n左击展开或收起，右击设置", "\nClick to toggle · Right-click for settings")
     }
+    func canDoubleClickReattach(at pt: CGPoint) -> Bool {
+        guard !model.compact, point != nil || fraction != nil else { return false }
+        let h = panel.frame.height
+        let w = panel.frame.width
+        let fromTop = h - pt.y
+        // Header row: exclude left 4-dot grip and right action buttons (↗, ..., ^, ×).
+        if fromTop <= 48 {
+            return pt.x >= 44 && pt.x <= w - 122
+        }
+        // Session picker button row.
+        if fromTop > 48 && fromTop <= 96 { return false }
+        // Chart mode tabs row (Fresh / Total / 7 days).
+        if fromTop >= 342 && fromTop <= 384 { return false }
+        // All other card body areas (KPI tiles, quotas, chart bars, footer) have no click action.
+        return true
+    }
     func restoreAnchor() {
         panel.cancelPendingClick()
         surface.settle()
         point = nil
         fraction = nil
         didCheckLegacyPoint = true
+        if model.detached {
+            model.detached = false
+            layoutSize = nil
+            host.layoutSubtreeIfNeeded()
+        }
         if !testing {
             prefs.removeObject(forKey: "position")
             prefs.removeObject(forKey: "anchorFraction")
