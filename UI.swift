@@ -477,16 +477,23 @@ struct Viewer: View {
 
 /// The system controls light/dark appearance and Reduce Transparency.
 struct GlassBackground: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var scheme
+
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 19, style: .continuous)
         #if compiler(>=6.2)
-            if #available(macOS 26.0, *) {
-                Color.clear.glassEffect(.regular, in: shape)
+            if #available(macOS 26.0, *), !reduceTransparency {
+                // Keep the contrast layer under the content so text stays opaque.
+                Color.clear.glassEffect(.clear, in: shape)
+                    .overlay(shape.fill(scheme == .dark ? Color.black.opacity(0.55) : Color.white.opacity(0.62))
+                        .padding(1))
+                    .allowsHitTesting(false)
             } else {
-                Color.clear.background(.regularMaterial, in: shape)
+                Color.clear.background(reduceTransparency ? Material.regular : Material.thin, in: shape)
             }
         #else
-            Color.clear.background(.regularMaterial, in: shape)
+            Color.clear.background(reduceTransparency ? Material.regular : Material.thin, in: shape)
         #endif
     }
 }
