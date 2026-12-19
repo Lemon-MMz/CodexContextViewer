@@ -28,7 +28,7 @@ extension App {
         precondition(UsageBar.series(missing, mode: .fresh)[0] == nil)
         precondition(UsageBar.series(missing, mode: .total)[0]?.total == 124)
         func settle() async {
-            try? await Task.sleep(nanoseconds: 225_000_000)
+            try? await Task.sleep(nanoseconds: 360_000_000)
         }
         testClick(CGPoint(x: 16, y: 19))
         await settle()
@@ -61,6 +61,30 @@ extension App {
         await settle()
         verifyShort(.quotas)
         print("PASS chart tabs and values, both halves, four-dot button, detail and restore")
+        let start = panel.frame
+        toggle()
+        precondition(surface.transitioning == !Motion.reduced)
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        toggle()
+        await settle()
+        precondition(panel.frame == start && !surface.transitioning)
+        toggle()
+        try? await Task.sleep(nanoseconds: 55_000_000)
+        conceal()
+        precondition(!panel.isVisible && !surface.transitioning)
+        position()
+        await settle()
+        precondition(panel.isVisible && panel.frame.height > 400 && surface.layer?.mask == nil)
+        toggle()
+        await settle()
+        precondition(panel.frame == start)
+        panel.setFrameOrigin(CGPoint(x: start.minX - 100, y: start.minY - 60))
+        position(returning: true)
+        await settle()
+        precondition(panel.frame == start)
+        print(
+            "PASS interrupted reversal, conceal/reopen, and return to anchor; reduced motion:", Motion.reduced
+        )
         exit(0)
     }
     func testDrag() {

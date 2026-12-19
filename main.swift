@@ -5,6 +5,7 @@ import SwiftUI
 let prefs = UserDefaults.standard
 class FloatPanel: NSPanel {
     override var canBecomeKey: Bool { false }
+    var prepareForInput: () -> Void = {}
     var didMovePanel: ((CGPoint) -> Void)?
     var canReattach: () -> Bool = { false }
     var reattach: () -> Void = {}
@@ -51,6 +52,9 @@ class FloatPanel: NSPanel {
     // Hold the press until a drag is distinguishable from a click. A button
     // never sees a mouse-down when the user moves the panel over it.
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown || event.type == .rightMouseDown {
+            prepareForInput()
+        }
         switch event.type {
         case .leftMouseDown:
             let isDouble = pendingClick != nil && event.clickCount >= 2
@@ -109,6 +113,8 @@ final class App: NSObject, NSApplicationDelegate {
         contentRect: NSRect(x: 0, y: 0, width: 380, height: 38),
         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     lazy var host = NSHostingView(rootView: Viewer(model: model))
+    lazy var surface = PanelSurface(host)
+    var revealID = 0
     var pin = prefs.string(forKey: "pin") ?? ""
     var hidden = prefs.bool(forKey: "hidden"), always = prefs.bool(forKey: "always")
     let signals = WindowSignals(), files = ChangeWatch()
@@ -149,7 +155,9 @@ final class App: NSObject, NSApplicationDelegate {
         model.selectGroup = { [weak self] in self?.chooseGroup($0) }
         model.selectChart = { [weak self] mode in
             guard let self else { return }
-            self.model.chart = mode
+            withAnimation(Motion.reduced ? nil : .smooth(duration: Motion.chart)) {
+                self.model.chart = mode
+            }
             if !self.testing { prefs.set(mode.rawValue, forKey: "usageChart") }
         }
         model.toggle = { [weak self] in self?.toggle() }
@@ -163,7 +171,8 @@ final class App: NSObject, NSApplicationDelegate {
         }
         panel.canReattach = { [weak self] in self?.point != nil || self?.fraction != nil }
         panel.reattach = { [weak self] in self?.restoreAnchor() }
-        panel.contentView = host
+        panel.prepareForInput = { [weak self] in self?.surface.settle() }
+        panel.contentView = surface
         if let value = prefs.string(forKey: "position") { point = NSPointFromString(value) }
         if testing {
             model.report = demoReport()
@@ -227,6 +236,7 @@ final class App: NSObject, NSApplicationDelegate {
     }
     func restoreAnchor() {
         panel.cancelPendingClick()
+        surface.settle()
         point = nil
         fraction = nil
         didCheckLegacyPoint = true
@@ -238,53 +248,93 @@ final class App: NSObject, NSApplicationDelegate {
                 sample()
             }
         }
-        position()
+        position(returning: !testing)
     }
     func setHide(_ flag: Bool) {
+        if !flag && panel.ignoresMouseEvents {
+            revealID &+= 1
+            panel.ignoresMouseEvents = false
+            surface.reveal()
+        }
         hidden = flag
-        prefs.set(flag, forKey: "hidden")
-        refreshFocus()
+        if !testing { prefs.set(flag, forKey: "hidden") }
+        if flag && panel.isVisible && !Motion.reduced {
+            surface.settle()
+            panel.cancelPendingClick()
+            revealID &+= 1
+            let token = revealID
+            panel.ignoresMouseEvents = true
+            surface.dismiss()
+            DispatchQueue.main.asyncAfter(deadline: .now() + Motion.dismiss) { [weak self] in
+                guard let self, self.hidden, token == self.revealID else { return }
+                self.refreshFocus()
+            }
+        } else {
+            refreshFocus()
+        }
     }
+
     func switchLength() {
-        panel.cancelPendingClick()
-        model.shortened = !model.shortVisible
-        if !testing { prefs.set(model.shortened, forKey: "shortStrip") }
-        if model.compact { relayout() } else { toggle() }
+        changeShape {
+            model.shortened = !model.shortVisible
+            model.compact = true
+        }
     }
     func chooseGroup(_ group: ShortGroup) {
-        panel.cancelPendingClick()
-        model.shortGroup = group
+        guard model.shortGroup != group else { return }
+        if model.shortVisible {
+            changeShape { model.shortGroup = group }
+        } else {
+            model.shortGroup = group
+        }
         if !testing { prefs.set(group.rawValue, forKey: "shortGroup") }
-        if model.shortVisible { relayout() }
     }
     func toggle() {
+        changeShape { model.compact.toggle() }
+    }
+    func changeShape(_ update: () -> Void) {
         panel.cancelPendingClick()
-        model.compact.toggle()
-        if !testing { prefs.set(!model.compact, forKey: "expanded") }
+        surface.settle()
+        let before = surface.snapshot()
+        update()
+        if !testing {
+            prefs.set(model.shortened, forKey: "shortStrip")
+            prefs.set(!model.compact, forKey: "expanded")
+        }
         if model.compact {
             inspectUntil = .distantPast
-            if !testing && !foreground { refreshFocus() }
+            if !testing && !foreground && !always {
+                refreshFocus()
+                layoutSize = nil
+                return
+            }
         }
-        relayout()
-        if !testing { scheduleData(after: 0.02) }
-    }
-    func relayout() {
         layoutSize = nil
-        position()
-        DispatchQueue.main.async {
-            self.layoutSize = nil
-            self.position()
-        }
+        // Resolve the new content and its containing panel in the same display
+        // transaction. Deferring to a later run loop exposes a wrong-sized frame.
+        host.layoutSubtreeIfNeeded()
+        position(outgoing: before)
+        if !testing { scheduleData(after: 0.02) }
     }
     func showCard() {
         inspectUntil = foreground && panel.isVisible ? .distantPast : .distantFuture
-        setHide(false)
-        if model.compact { toggle() }
+        if hidden || !panel.isVisible {
+            if model.compact {
+                model.compact = false
+                layoutSize = nil
+                if !testing { prefs.set(true, forKey: "expanded") }
+            }
+            host.layoutSubtreeIfNeeded()
+            setHide(false)
+            position()
+        } else if model.compact {
+            toggle()
+        }
     }
     @objc func status() {
         if NSApp.currentEvent?.type == .rightMouseUp {
             menu(false, fromBar: true)
-        } else if panel.isVisible && !model.compact {
+        } else if panel.isVisible && !hidden && !model.compact {
             toggle()
         } else {
             showCard()

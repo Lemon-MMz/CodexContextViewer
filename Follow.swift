@@ -35,7 +35,7 @@ extension App {
                 self.follow.suspend(recovering: true)
                 self.conceal()
             }
-            if event == kAXWindowDeminiaturizedNotification {
+            if event == kAXWindowDeminiaturizedNotification && !self.panel.isVisible {
                 self.follow.suspend(recovering: true)
                 self.lastFullProbe = 0
             }
@@ -101,6 +101,7 @@ extension App {
         DispatchQueue.main.async { [weak self] in self?.burst(for: 0.12) }
     }
     func refreshFocus() {
+        let wasForeground = foreground
         let front = NSWorkspace.shared.frontmostApplication
         let isHost = front?.bundleIdentifier == "com.openai.codex"
         activePID = isHost ? front?.processIdentifier : nil
@@ -160,7 +161,17 @@ extension App {
                 }
             }
         }
-        sample()
+        let resume = foreground && !wasForeground && win != nil
+        if resume {
+            lastFullProbe = 0
+            // Dock activation can precede the first changing window frame.
+            if !panel.isVisible
+                && !NSScreen.screens.contains(where: { $0.visibleFrame.contains(NSEvent.mouseLocation) })
+            {
+                follow.suspend(recovering: true)
+            }
+        }
+        sample(resuming: resume)
         scheduleData(after: 0.045)
     }
 
@@ -203,7 +214,7 @@ extension App {
         trackingTimer = timer
         RunLoop.main.add(timer, forMode: .common)
     }
-    func sample() {
+    func sample(resuming: Bool = false) {
         guard watching, !testing else { return }
         trackingTimer?.invalidate()
         trackingTimer = nil
@@ -258,6 +269,7 @@ extension App {
             conceal()
         }
         if snapshot.target == nil { controlWatchUntil = 0 }
+        if resuming { follow.resumed(snapshot) }
         let action = follow.observe(snapshot, now: now, dragging: pointerDrag && now < fastUntil)
         guard action == .show, let target = snapshot.target else {
             if action == .wait { fastUntil = max(fastUntil, now + 0.12) }
@@ -290,10 +302,11 @@ extension App {
     func conceal() {
         panel.cancelPendingClick()
         blocked = true
-        if panel.isVisible {
-            panel.alphaValue = 0
-            panel.orderOut(nil)
-        }
+        revealID &+= 1
+        if panel.isVisible { panel.orderOut(nil) }
+        surface.settle()
+        surface.clearVisibilityAnimation()
+        panel.ignoresMouseEvents = false
     }
     func remember(_ end: CGPoint) {
         point = end
@@ -316,7 +329,7 @@ extension App {
         }
     }
 
-    func position() {
+    func position(outgoing: CGImage? = nil, returning: Bool = false) {
         guard !panel.tracking else { return }
         guard testing || watching else {
             conceal()
@@ -352,28 +365,17 @@ extension App {
             x: max(bounds.minX, min(bounds.maxX - size.width, anchor.x - size.width)).rounded(),
             y: max(bounds.minY, min(bounds.maxY - size.height, anchor.y - size.height)).rounded(),
             width: ceil(size.width), height: ceil(size.height))
-        if panel.frame.size != frame.size {
-            panel.setFrame(frame, display: true)
-            panel.invalidateShadow()
-        } else if panel.frame.origin != frame.origin {
-            panel.setFrameOrigin(frame.origin)
-        }
+        surface.place(frame, outgoing: outgoing, returning: returning)
         blocked = false
         if !panel.isVisible {
             count("show")
-            let fade = !testing && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-            panel.alphaValue = fade ? 0 : 1
-            // Paint into the backing store before showing the previously hidden panel.
+            revealID &+= 1
+            panel.ignoresMouseEvents = false
+            surface.layoutSubtreeIfNeeded()
             host.layoutSubtreeIfNeeded()
             host.displayIfNeeded()
+            surface.reveal()
             panel.orderFrontRegardless()
-            if fade {
-                NSAnimationContext.runAnimationGroup { context in
-                    context.duration = 0.10
-                    context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                    panel.animator().alphaValue = 1
-                }
-            }
         }
     }
     func scheduleData(after delay: Double) {

@@ -87,6 +87,18 @@ struct FollowState {
     private var recovery = false
     private var confirmations = 0
     var needsCheck: Bool { settling && !suspended }
+    var recovering: Bool { recovery && settling }
+
+    // On reactivation the Dock can hand back the same window ID and a
+    // temporarily plausible full-sized frame. Validate before ordering in.
+    mutating func resumed(_ sample: DesktopSample) {
+        guard !suspended else { return }
+        if previous?.id != sample.target?.id || previous?.frame != sample.target?.frame
+            || sample.target == nil
+        {
+            suspend(recovering: true)
+        }
+    }
 
     mutating func suspend(recovering: Bool = false) {
         if recovering { recovery = true }
@@ -119,11 +131,15 @@ struct FollowState {
             let scaledAndMoved =
                 abs(a.width - b.width) > 3 && abs(a.height - b.height) > 3
                 && (abs(a.minX - b.minX) > 2 || abs(a.maxY - b.maxY) > 2)
-            if prior.id != next.id || scaledAndMoved { settling = true }
+            // The first frames of a Dock minimize may only move downward
+            // and squeeze the width, before the height starts to change.
+            let shrinkingDown = a.maxY - b.maxY > 3 && a.width - b.width >= 1 && b.height <= a.height + 2
+            if shrinkingDown && prior.id == next.id { recovery = true }
+            if prior.id != next.id || scaledAndMoved || shrinkingDown { settling = true }
         }
         // A Dock restore can publish its final-sized frame for a single
         // sample before the genie animation starts. Never reveal on that sample.
-        if settling && (now - stableSince < (recovery ? 0.125 : 0.092) || (recovery && confirmations < 2)) {
+        if settling && (now - stableSince < (recovery ? 0.17 : 0.092) || (recovery && confirmations < 3)) {
             return .wait
         }
         settling = false
