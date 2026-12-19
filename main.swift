@@ -12,6 +12,7 @@ class FloatPanel: NSPanel {
     private var pendingClick: (down: NSEvent, up: NSEvent, origin: CGPoint, interval: TimeInterval)?
     private var clickTimer: Timer?
     private var secondPress = false
+    private var lastImmediate: (time: TimeInterval, location: CGPoint)?
 
     func cancelPendingClick() {
         clickTimer?.invalidate()
@@ -27,10 +28,9 @@ class FloatPanel: NSPanel {
     }
 
     private func waitForSecondClick(_ down: NSEvent, _ up: NSEvent) {
-        // A detached overlay uses macOS's full double-click interval. When
-        // already attached, only guard the fast repeat that could click through
-        // into a newly expanded card. Status bar events never take this path.
-        let interval = canReattach() ? NSEvent.doubleClickInterval : min(NSEvent.doubleClickInterval, 0.22)
+        // Only a user-positioned overlay has a double-click action.
+        // Count from release so that a longer first press still works.
+        let interval = min(NSEvent.doubleClickInterval, 0.17)
         pendingClick = (down, up, start, interval)
         let timer = Timer(timeInterval: interval, repeats: false) { [weak self] fired in
             guard let self, let click = self.pendingClick, self.clickTimer === fired else { return }
@@ -59,6 +59,16 @@ class FloatPanel: NSPanel {
             let location = convertPoint(toScreen: event.locationInWindow)
             // Native clickCount can restart at 1 after a small pointer drift or
             // a panel move. Use the two real presses, never a preceding drag.
+            // The first click on an attached strip is immediate. Swallow
+            // a rapid repeat at the same point rather than clicking through
+            // to a control that just appeared beneath the cursor.
+            let repeatOnAttached =
+                lastImmediate.map { last in
+                    let dt = event.timestamp - last.time
+                    return !canReattach() && dt >= 0 && dt <= 0.18
+                        && hypot(location.x - last.location.x, location.y - last.location.y) <= 8
+                } ?? false
+            lastImmediate = nil
             let isDouble =
                 pendingClick.map { first in
                     let dt = event.timestamp - first.up.timestamp
@@ -68,7 +78,7 @@ class FloatPanel: NSPanel {
             cancelPendingClick()
             press = nil
             guard !event.modifierFlags.contains(.control) else { break }
-            secondPress = isDouble
+            secondPress = isDouble || repeatOnAttached
             press = event
             start = location
             original = frame.origin
@@ -98,11 +108,15 @@ class FloatPanel: NSPanel {
             } else if secondPress {
                 secondPress = false
                 if canReattach() { reattach() }
-            } else {
+            } else if canReattach() {
                 waitForSecondClick(down, event)
+            } else {
+                lastImmediate = (event.timestamp, start)
+                deliverClick(down, event)
             }
             return
         case .rightMouseDown, .otherMouseDown:
+            lastImmediate = nil
             cancelPendingClick()
         default: break
         }
@@ -198,7 +212,7 @@ final class App: NSObject, NSApplicationDelegate {
                 testDrag()
                 testReattach()
                 testClick(CGPoint(x: 108, y: 18))
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { [self] in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.40) { [self] in
                     position()
                     print("expanded", panel.frame)
                     let ok = panel.frame.height > 400 && panel.frame.width >= 349
@@ -206,7 +220,7 @@ final class App: NSObject, NSApplicationDelegate {
                     testDrag()
                     testReattach()
                     testClick(CGPoint(x: 299, y: panel.frame.height - 29))
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { [self] in
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.40) { [self] in
                         position()
                         print("return", panel.frame)
                         precondition(ok && panel.frame.height < 44)

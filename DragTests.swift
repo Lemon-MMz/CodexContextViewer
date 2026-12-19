@@ -28,13 +28,29 @@ extension App {
         precondition(UsageBar.series(missing, mode: .fresh)[0] == nil)
         precondition(UsageBar.series(missing, mode: .total)[0]?.total == 124)
         func settle() async {
-            try? await Task.sleep(nanoseconds: 600_000_000)
+            try? await Task.sleep(nanoseconds: 380_000_000)
         }
-        // A rapid repeat while docked must not fire the strip button.
-        testClick(CGPoint(x: 16, y: 19))
-        try? await Task.sleep(nanoseconds: 45_000_000)
-        testClick(CGPoint(x: 18, y: 20))
-        await settle()
+        // Measure dispatch to state change, not the end of the animation.
+        func timeDot(detached: Bool) async {
+            let start = CACurrentMediaTime()
+            testClick(CGPoint(x: 16, y: 19))
+            while !model.shortened && CACurrentMediaTime() - start < 0.45 {
+                try? await Task.sleep(nanoseconds: 2_000_000)
+            }
+            let elapsed = CACurrentMediaTime() - start
+            print("Single-click dispatch ms", detached ? "detached" : "attached", elapsed * 1000)
+            precondition(model.shortened && elapsed < (detached ? 0.32 : 0.15))
+            await settle()
+            switchLength()
+            await settle()
+        }
+        await timeDot(detached: false)
+        let grip = CGPoint(x: 16, y: 19)
+        sendMouse(.leftMouseDown, grip)
+        sendMouse(.leftMouseDragged, CGPoint(x: -48, y: 0))
+        sendMouse(.leftMouseUp, grip)
+        await timeDot(detached: true)
+        restoreAnchor()
         precondition(panel.frame == full && !model.shortened && model.compact)
         // The second press cancels the pending click even if its release is late.
         let spot = CGPoint(x: 100, y: 19)
@@ -48,7 +64,7 @@ extension App {
         precondition(model.compact && point != nil)
         sendMouse(.leftMouseUp, spot, count: 2)
         precondition(model.compact && point == nil && panel.frame == full)
-        print("PASS rapid docked repeat, count reset, late release")
+        print("PASS immediate click, count reset, late release")
         testClick(CGPoint(x: 16, y: 19))
         await settle()
         verifyShort(.session)
