@@ -76,7 +76,6 @@ final class StatusPanel {
         viewModel.report = app.model.report
         viewModel.shortGroup = app.model.shortGroup
         viewModel.chart = app.model.chart
-        viewModel.glass = app.model.glass
         window.appearance = app.panel.appearance
     }
     static func placement(anchor: CGRect, screen: CGRect, size: CGSize) -> CGRect {

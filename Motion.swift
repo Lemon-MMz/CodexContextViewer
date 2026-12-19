@@ -48,6 +48,9 @@ enum Motion {
 /// every display refresh. Only the outgoing view's own pixels are kept, in RAM.
 final class PanelSurface: NSView {
     let host: NSHostingView<Viewer>
+    // Keep one live glass layer beneath both content states. The animation
+    // mask clips the glass too, but the fading snapshots never include it.
+    private let backing = NSHostingView(rootView: GlassBackground())
     private var cover: CALayer?
     private var finalFrame: CGRect?
     private var completion: DispatchWorkItem?
@@ -84,6 +87,10 @@ final class PanelSurface: NSView {
         self.host = host
         super.init(frame: .zero)
         wantsLayer = true
+        backing.sizingOptions = []
+        backing.frame = bounds
+        backing.autoresizingMask = [.width, .height]
+        addSubview(backing)
         host.wantsLayer = true
         host.autoresizingMask = []
         host.sizingOptions = [.intrinsicContentSize]
@@ -135,13 +142,13 @@ final class PanelSurface: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         layer?.mask = nil
-        layer?.backgroundColor = nil
         cover?.removeFromSuperlayer()
         cover = nil
         host.layer?.removeAnimation(forKey: "viewer.opacity")
         host.layer?.removeAnimation(forKey: "viewer.transform.translation.y")
         window?.setFrame(target, display: false)
         host.frame = CGRect(origin: .zero, size: target.size)
+        backing.frame = bounds
         window?.invalidateShadow()
         CATransaction.commit()
     }
@@ -177,6 +184,7 @@ final class PanelSurface: NSView {
             }
             let local = CGRect(origin: .zero, size: target.size)
             if host.frame != local { host.frame = local }
+            if backing.frame != local { backing.frame = local }
             return
         }
         let union = old.union(target)
@@ -190,11 +198,8 @@ final class PanelSurface: NSView {
         w.setFrame(union, display: false)
         host.frame = end
         host.layoutSubtreeIfNeeded()
-        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        base.backgroundColor =
-            dark
-            ? NSColor(srgbRed: 0.095, green: 0.11, blue: 0.145, alpha: 1).cgColor
-            : NSColor(srgbRed: 0.983, green: 0.989, blue: 1, alpha: 1).cgColor
+        backing.frame = bounds
+        backing.layoutSubtreeIfNeeded()
         let mask = CALayer()
         mask.backgroundColor = NSColor.black.cgColor
         mask.cornerRadius = 19

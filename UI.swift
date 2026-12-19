@@ -290,7 +290,6 @@ struct Trend: View {
 final class Model: ObservableObject {
     @Published var report = Report()
     @Published var compact = true
-    @Published var glass = false
     var isStatusPanel = false
     @Published var shortened = false
     @Published var shortGroup = ShortGroup.session
@@ -304,7 +303,7 @@ final class Model: ObservableObject {
 }
 struct Viewer: View {
     @ObservedObject var model: Model
-    @Environment(\.colorScheme) var scheme
+    var hasGlassBacking = false
     var r: Report { model.report }
     var s: Sample? { r.current }
     var h: Quota? { r.limits[300] }
@@ -312,8 +311,8 @@ struct Viewer: View {
     func item(_ label: String, _ val: Double?, _ tint: Color) -> some View {
         HStack(spacing: model.shortVisible ? 2 : 4) {
             Donut(number: val, tint: tint)
-            Text(label).font(.system(size: 11, weight: model.glass ? .medium : .regular)).foregroundStyle(
-                model.glass ? Color.primary.opacity(0.87) : .secondary)
+            Text(label).font(.system(size: 11, weight: .medium)).foregroundStyle(
+                Color.primary.opacity(0.87))
             Text(pct(val)).font(.system(size: 12, weight: .semibold, design: .rounded)).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.85)
                 .frame(width: 36, alignment: .leading)
@@ -452,7 +451,7 @@ struct Viewer: View {
     var body: some View {
         Group { if model.compact { strip } else { card } }
             .font(.system(size: 13)).fixedSize()
-            .modifier(PanelFinish(glass: model.glass))
+            .background { if !hasGlassBacking { GlassBackground() } }
             .contextMenu {
                 Button(model.lengthAction, action: model.changeLength)
                 Menu(L("短条保留", "Short strip shows")) {
@@ -476,28 +475,18 @@ struct Viewer: View {
     }
 }
 
-private struct PanelFinish: ViewModifier {
-    let glass: Bool
-    @Environment(\.colorScheme) var scheme
-    @Environment(\.accessibilityReduceTransparency) var reduce
-    @ViewBuilder func body(content: Content) -> some View {
+/// The system controls light/dark appearance and Reduce Transparency.
+struct GlassBackground: View {
+    var body: some View {
         let shape = RoundedRectangle(cornerRadius: 19, style: .continuous)
-        if glass && !reduce {
-            #if compiler(>=6.2)
-                if #available(macOS 26.0, *) {
-                    content.glassEffect(.regular, in: shape)
-                } else {
-                    content.background(.regularMaterial, in: shape)
-                }
-            #else
-                content.background(.regularMaterial, in: shape)
-            #endif
-        } else {
-            content.background(
-                scheme == .dark
-                    ? Color(red: 0.095, green: 0.11, blue: 0.145) : Color(red: 0.983, green: 0.989, blue: 1)
-            )
-            .clipShape(shape).overlay(shape.strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
-        }
+        #if compiler(>=6.2)
+            if #available(macOS 26.0, *) {
+                Color.clear.glassEffect(.regular, in: shape)
+            } else {
+                Color.clear.background(.regularMaterial, in: shape)
+            }
+        #else
+            Color.clear.background(.regularMaterial, in: shape)
+        #endif
     }
 }

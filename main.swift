@@ -112,7 +112,7 @@ final class App: NSObject, NSApplicationDelegate {
     let panel = FloatPanel(
         contentRect: NSRect(x: 0, y: 0, width: 380, height: 38),
         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-    lazy var host = NSHostingView(rootView: Viewer(model: model))
+    lazy var host = NSHostingView(rootView: Viewer(model: model, hasGlassBacking: true))
     lazy var surface = PanelSurface(host)
     var revealID = 0
     var pin = prefs.string(forKey: "pin") ?? ""
@@ -148,7 +148,6 @@ final class App: NSObject, NSApplicationDelegate {
         panel.title = L("Codex 用量", "Codex Usage")
         model.compact = !prefs.bool(forKey: "expanded")
         if !testing {
-            model.glass = prefs.object(forKey: "liquidGlass") as? Bool ?? true
             model.shortened = prefs.bool(forKey: "shortStrip")
             model.shortGroup = ShortGroup(rawValue: prefs.string(forKey: "shortGroup") ?? "") ?? .session
             model.chart = UsageMode(rawValue: prefs.string(forKey: "usageChart") ?? "") ?? .fresh
@@ -179,7 +178,6 @@ final class App: NSObject, NSApplicationDelegate {
         if CommandLine.arguments.contains("--status-test") {
             testing = true
             model.report = demoReport()
-            model.glass = true
             appearance()
             barText()
             statusPanel.prepare(self)
@@ -187,7 +185,6 @@ final class App: NSObject, NSApplicationDelegate {
             return
         }
         if testing {
-            model.glass = CommandLine.arguments.contains("--glass")
             model.report = demoReport()
             model.compact = true
             always = true
@@ -418,8 +415,6 @@ final class App: NSObject, NSApplicationDelegate {
                 add(k, "theme" + String(n), prefs.integer(forKey: "theme") == n)
             }
             m.addItem(.separator())
-            add(L("液态玻璃", "Liquid Glass"), "glass", model.glass)
-            m.addItem(.separator())
             add(L("登录时启动", "Open at login"), "login", SMAppService.mainApp.status == .enabled)
             add(L("退出 Codex 用量", "Quit Codex Usage"), "quit")
         }
@@ -437,11 +432,6 @@ final class App: NSObject, NSApplicationDelegate {
             always.toggle()
             prefs.set(always, forKey: "always")
             inspectUntil = .distantPast
-        case "glass":
-            model.glass.toggle()
-            prefs.set(model.glass, forKey: "liquidGlass")
-            if statusPanel.opened { statusPanel.sync() }
-            return
         case "reset": restoreAnchor()
         case "length":
             switchLength()
