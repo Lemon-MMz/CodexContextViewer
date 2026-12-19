@@ -28,8 +28,27 @@ extension App {
         precondition(UsageBar.series(missing, mode: .fresh)[0] == nil)
         precondition(UsageBar.series(missing, mode: .total)[0]?.total == 124)
         func settle() async {
-            try? await Task.sleep(nanoseconds: 360_000_000)
+            try? await Task.sleep(nanoseconds: 600_000_000)
         }
+        // A rapid repeat while docked must not fire the strip button.
+        testClick(CGPoint(x: 16, y: 19))
+        try? await Task.sleep(nanoseconds: 45_000_000)
+        testClick(CGPoint(x: 18, y: 20))
+        await settle()
+        precondition(panel.frame == full && !model.shortened && model.compact)
+        // The second press cancels the pending click even if its release is late.
+        let spot = CGPoint(x: 100, y: 19)
+        sendMouse(.leftMouseDown, spot)
+        sendMouse(.leftMouseDragged, CGPoint(x: 36, y: 0))
+        sendMouse(.leftMouseUp, spot)
+        testClick(spot)
+        try? await Task.sleep(nanoseconds: 35_000_000)
+        sendMouse(.leftMouseDown, spot, count: 2)
+        await settle()
+        precondition(model.compact && point != nil)
+        sendMouse(.leftMouseUp, spot, count: 2)
+        precondition(model.compact && point == nil && panel.frame == full)
+        print("PASS rapid docked repeat, count reset, late release")
         testClick(CGPoint(x: 16, y: 19))
         await settle()
         verifyShort(.session)
@@ -156,8 +175,10 @@ extension App {
             precondition(point != nil && panel.frame != start)
             testClick(spot)
             precondition(panel.frame != start && model.compact == compact)
-            sendMouse(.leftMouseDown, spot, count: 2)
-            sendMouse(.leftMouseUp, spot, count: 2)
+            // Also simulate a trackpad reporting two individual clicks.
+            let shifted = CGPoint(x: spot.x + 5, y: spot.y - 2)
+            sendMouse(.leftMouseDown, shifted, count: 1)
+            sendMouse(.leftMouseUp, shifted, count: 1)
             precondition(
                 point == nil && fraction == nil && panel.frame == start && model.compact == compact
                     && panel.isVisible)

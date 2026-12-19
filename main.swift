@@ -9,7 +9,7 @@ class FloatPanel: NSPanel {
     var didMovePanel: ((CGPoint) -> Void)?
     var canReattach: () -> Bool = { false }
     var reattach: () -> Void = {}
-    private var pendingClick: (down: NSEvent, up: NSEvent)?
+    private var pendingClick: (down: NSEvent, up: NSEvent, origin: CGPoint, interval: TimeInterval)?
     private var clickTimer: Timer?
     private var secondPress = false
 
@@ -27,14 +27,13 @@ class FloatPanel: NSPanel {
     }
 
     private func waitForSecondClick(_ down: NSEvent, _ up: NSEvent) {
-        let interval = min(NSEvent.doubleClickInterval, 0.28) - max(0, up.timestamp - down.timestamp)
-        guard interval > 0 else {
-            deliverClick(down, up)
-            return
-        }
-        pendingClick = (down, up)
-        let timer = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
-            guard let self, let click = self.pendingClick else { return }
+        // A detached overlay uses macOS's full double-click interval. When
+        // already attached, only guard the fast repeat that could click through
+        // into a newly expanded card. Status bar events never take this path.
+        let interval = canReattach() ? NSEvent.doubleClickInterval : min(NSEvent.doubleClickInterval, 0.22)
+        pendingClick = (down, up, start, interval)
+        let timer = Timer(timeInterval: interval, repeats: false) { [weak self] fired in
+            guard let self, let click = self.pendingClick, self.clickTimer === fired else { return }
             self.cancelPendingClick()
             guard self.isVisible, self.press == nil else { return }
             self.deliverClick(click.down, click.up)
@@ -57,13 +56,21 @@ class FloatPanel: NSPanel {
         }
         switch event.type {
         case .leftMouseDown:
-            let isDouble = pendingClick != nil && event.clickCount >= 2
+            let location = convertPoint(toScreen: event.locationInWindow)
+            // Native clickCount can restart at 1 after a small pointer drift or
+            // a panel move. Use the two real presses, never a preceding drag.
+            let isDouble =
+                pendingClick.map { first in
+                    let dt = event.timestamp - first.up.timestamp
+                    let distance = hypot(location.x - first.origin.x, location.y - first.origin.y)
+                    return dt >= 0 && dt <= first.interval && (event.clickCount >= 2 || distance <= 8)
+                } ?? false
             cancelPendingClick()
             press = nil
             guard !event.modifierFlags.contains(.control) else { break }
             secondPress = isDouble
             press = event
-            start = convertPoint(toScreen: event.locationInWindow)
+            start = location
             original = frame.origin
             moving = false
             return
@@ -90,13 +97,9 @@ class FloatPanel: NSPanel {
                 didMovePanel?(CGPoint(x: frame.maxX, y: frame.maxY))
             } else if secondPress {
                 secondPress = false
-                reattach()
-            } else if canReattach() {
-                // Only a manually positioned panel needs to distinguish single
-                // clicks from reattachment. Dragging never waits for the timer.
-                waitForSecondClick(down, event)
+                if canReattach() { reattach() }
             } else {
-                deliverClick(down, event)
+                waitForSecondClick(down, event)
             }
             return
         case .rightMouseDown, .otherMouseDown:
@@ -195,7 +198,7 @@ final class App: NSObject, NSApplicationDelegate {
                 testDrag()
                 testReattach()
                 testClick(CGPoint(x: 108, y: 18))
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [self] in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { [self] in
                     position()
                     print("expanded", panel.frame)
                     let ok = panel.frame.height > 400 && panel.frame.width >= 349
@@ -203,7 +206,7 @@ final class App: NSObject, NSApplicationDelegate {
                     testDrag()
                     testReattach()
                     testClick(CGPoint(x: 299, y: panel.frame.height - 29))
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [self] in
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { [self] in
                         position()
                         print("return", panel.frame)
                         precondition(ok && panel.frame.height < 44)
