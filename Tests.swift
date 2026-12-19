@@ -109,12 +109,13 @@ struct Checks {
             """)
         let reader = Reader(root: root, logs: logs)
         let auto = reader.load(pin: "")
-        precondition(auto.chat?.id == second && auto.mode == "跟随会话" && auto.chats.count == 2)
+        precondition(
+            auto.chat?.id == second && auto.mode == L("跟随会话", "Following session") && auto.chats.count == 2)
         precondition(auto == reader.load(pin: ""))
         try append("\(time(2)) ownerRoutePath=/local/\(first)\n", to: log)
         precondition(reader.load(pin: "").chat?.id == first)
         let pinned = reader.load(pin: first, title: "Second")
-        precondition(pinned.mode == "已锁定" && pinned.chat?.id == first)
+        precondition(pinned.mode == L("已锁定", "Pinned") && pinned.chat?.id == first)
         precondition(pinned.samples.count == 24 && pinned.samples.first?.cumulative == 17)
         precondition(pinned.days == [110, 0, 0, 0, 0, 0, 4510])
         precondition(pinned.limits[300]?.used == 20)
@@ -225,7 +226,7 @@ struct Checks {
                 fatalError("No local session available")
             }
             let locked = reader.load(pin: id)
-            precondition(locked.chat?.id == id && locked.mode == "已锁定" && locked.error == nil)
+            precondition(locked.chat?.id == id && locked.mode == L("已锁定", "Pinned") && locked.error == nil)
             precondition(locked.samples.count <= 24)
             print("PASS local integration")
         }

@@ -2,6 +2,15 @@ import Darwin
 import Foundation
 import SQLite3
 
+// Respect macOS per-app language preferences. Flags keep preview tests deterministic.
+let useChinese: Bool = {
+    if CommandLine.arguments.contains("--english") { return false }
+    if CommandLine.arguments.contains("--chinese") { return true }
+    return Bundle.preferredLocalizations(from: ["en", "zh-Hans"], forPreferences: Locale.preferredLanguages)
+        .first?.hasPrefix("zh") == true
+}()
+func L(_ zh: String, _ en: String) -> String { useChinese ? zh : en }
+
 typealias JSON = [String: Any]
 let home: URL = {
     if let raw = ProcessInfo.processInfo.environment["CODEX_HOME"], !raw.isEmpty {
@@ -31,7 +40,7 @@ struct Sample: Equatable {
 }
 
 struct Report: Equatable {
-    var chats = [Chat](), chat: Chat?, mode = "等待会话", samples = [Sample]()
+    var chats = [Chat](), chat: Chat?, mode = L("等待会话", "Waiting for a session"), samples = [Sample]()
     var limits = [Int: Quota](), days = [Int](repeating: 0, count: 7), compacted = false
     var current: Sample? { compacted ? nil : samples.last }
     var error: String?
@@ -386,12 +395,12 @@ final class Reader {
             previousChats = r.chats
         }
         guard !r.chats.isEmpty else {
-            r.error = "未找到 Codex 会话"
+            r.error = L("未找到 Codex 会话", "No Codex sessions found")
             return r
         }
         if !pin.isEmpty, let chat = r.chats.first(where: { $0.id == pin }) {
             r.chat = chat
-            r.mode = "已锁定"
+            r.mode = L("已锁定", "Pinned")
         } else {
             let match = title.flatMap { text in
                 let choices = r.chats.filter { $0.title == text }
@@ -399,13 +408,13 @@ final class Reader {
             }
             if let match {
                 r.chat = match
-                r.mode = "跟随窗口"
+                r.mode = L("跟随窗口", "Following")
             } else if let route = routes.read(), let chat = r.chats.first(where: { $0.id == route }) {
                 r.chat = chat
-                r.mode = "跟随会话"
+                r.mode = L("跟随会话", "Following session")
             } else {
                 r.chat = r.chats.first
-                r.mode = "最近活跃"
+                r.mode = L("最近活跃", "Recent")
             }
         }
 
@@ -423,7 +432,7 @@ final class Reader {
                 file = Stamp(path)
             }
             guard let file else {
-                if selected { r.error = "暂时无法读取此会话" }
+                if selected { r.error = L("暂时无法读取此会话", "Session unavailable") }
                 continue
             }
             guard selected || c.id == r.chats.first?.id || file.seconds >= start else { continue }
@@ -438,7 +447,8 @@ final class Reader {
                 if selected {
                     r.error =
                         path.hasSuffix(".zst") && zstdExecutable == nil
-                        ? "缺少 zstd，无法读取压缩会话" : "暂时无法读取此会话"
+                        ? L("缺少 zstd，无法读取压缩会话", "Install zstd to read this session")
+                        : L("暂时无法读取此会话", "Session unavailable")
                 }
                 continue
             }

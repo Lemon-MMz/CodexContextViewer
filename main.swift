@@ -144,7 +144,7 @@ final class App: NSObject, NSApplicationDelegate {
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.isReleasedWhenClosed = false
-        panel.title = "Codex 用量"
+        panel.title = L("Codex 用量", "Codex Usage")
         model.compact = !prefs.bool(forKey: "expanded")
         if !testing {
             model.shortened = prefs.bool(forKey: "shortStrip")
@@ -223,16 +223,19 @@ final class App: NSObject, NSApplicationDelegate {
         let h = pct(r.limits[300]?.remaining)
         let w = pct(r.limits[10080]?.remaining)
         let modes = [
-            "", " " + context, " 5h " + h + "  周 " + w,
-            " " + context + "  ⚡" + cache + "  5h " + h + "  周 " + w,
+            "", " " + context, " 5h " + h + L("  周 ", "  7d ") + w,
+            " " + context + "  ⚡" + cache + "  5h " + h + L("  周 ", "  7d ") + w,
         ]
-        b.image = NSImage(systemSymbolName: "waveform.path.ecg", accessibilityDescription: "Codex 用量")
+        b.image = NSImage(
+            systemSymbolName: "waveform.path.ecg", accessibilityDescription: L("Codex 用量", "Codex Usage"))
         b.imagePosition = .imageLeading
         b.title = modes[min(3, max(0, prefs.integer(forKey: "barMode")))]
         b.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         b.toolTip =
-            "Codex · " + (r.chat?.title ?? "等待会话") + "\n上下文 " + context + "   缓存命中 " + cache + "\n5 小时剩余 " + h
-            + "   本周剩余 " + w + "\n左击展开，右击设置"
+            "Codex · " + (r.chat?.title ?? L("等待会话", "Waiting for a session")) + L("\n上下文 ", "\nContext ")
+            + context + L("   缓存命中 ", "   Cache hits ") + cache + L("\n5 小时剩余 ", "\n5h left ") + h
+            + L("   本周剩余 ", "   Weekly left ") + w
+            + L("\n左击展开，右击设置", "\nClick to expand · Right-click for settings")
     }
     func restoreAnchor() {
         panel.cancelPendingClick()
@@ -350,17 +353,17 @@ final class App: NSObject, NSApplicationDelegate {
             i.state = on ? .on : .off
         }
         if sessions {
-            add("自动跟随 Codex 会话", "auto", pin.isEmpty)
+            add(L("自动跟随 Codex 会话", "Follow active Codex session"), "auto", pin.isEmpty)
             m.addItem(.separator())
             for c in model.report.chats {
                 add(String(c.title.prefix(34)) + "  ·  " + String(c.id.prefix(8)), "pin:" + c.id, pin == c.id)
             }
         } else {
-            add(hidden ? "显示悬浮窗" : "隐藏悬浮窗", "hide")
-            add(model.compact ? "展开面板" : "收起为状态条", "toggle")
+            add(hidden ? L("显示悬浮窗", "Show overlay") : L("隐藏悬浮窗", "Hide overlay"), "hide")
+            add(model.compact ? L("展开面板", "Expand panel") : L("收起为状态条", "Collapse to strip"), "toggle")
             add(model.lengthAction, "length")
             let halves = NSMenu()
-            let root = m.addItem(withTitle: "短条保留", action: nil, keyEquivalent: "")
+            let root = m.addItem(withTitle: L("短条保留", "Short strip shows"), action: nil, keyEquivalent: "")
             root.submenu = halves
             for group in ShortGroup.allCases {
                 let item = halves.addItem(
@@ -369,21 +372,26 @@ final class App: NSObject, NSApplicationDelegate {
                 item.representedObject = "half." + group.rawValue
                 item.state = model.shortGroup == group ? .on : .off
             }
-            add("切换或锁定会话…", "pick")
-            add("在其他应用上方也显示", "always", always)
-            add("恢复贴靠窗口", "reset")
+            add(L("切换或锁定会话…", "Choose or pin a session…"), "pick")
+            add(L("在其他应用上方也显示", "Show over other apps"), "always", always)
+            add(L("恢复贴靠窗口", "Reattach to window"), "reset")
             m.addItem(.separator())
-            m.addItem(withTitle: "菜单栏显示", action: nil, keyEquivalent: "")
-            for (n, k) in ["仅图标", "上下文占用", "两项剩余额度", "全部四项"].enumerated() {
+            m.addItem(withTitle: L("菜单栏显示", "Menu bar"), action: nil, keyEquivalent: "")
+            for (n, k) in [
+                L("仅图标", "Icon only"), L("上下文占用", "Context used"), L("两项剩余额度", "Remaining limits"),
+                L("全部四项", "All four metrics"),
+            ].enumerated() {
                 add(k, "bar" + String(n), prefs.integer(forKey: "barMode") == n)
             }
             m.addItem(.separator())
-            for (n, k) in ["跟随系统外观", "浅色", "深色"].enumerated() {
+            for (n, k) in [L("跟随系统外观", "Match system appearance"), L("浅色", "Light"), L("深色", "Dark")]
+                .enumerated()
+            {
                 add(k, "theme" + String(n), prefs.integer(forKey: "theme") == n)
             }
             m.addItem(.separator())
-            add("登录时启动", "login", SMAppService.mainApp.status == .enabled)
-            add("退出 Codex 用量", "quit")
+            add(L("登录时启动", "Open at login"), "login", SMAppService.mainApp.status == .enabled)
+            add(L("退出 Codex 用量", "Quit Codex Usage"), "quit")
         }
         if fromBar, let b = bar.button {
             m.popUp(positioning: nil, at: NSPoint(x: 0, y: b.bounds.maxY + 4), in: b)
@@ -464,7 +472,7 @@ if CommandLine.arguments.contains("--test") {
             if name.hasSuffix("-100") {
                 let viewer = Viewer(model: model)
                 let sizes = [9.0, 62.0, 99.9, 100.0].map { value in
-                    NSHostingView(rootView: viewer.item("缓存", value, sky)).fittingSize
+                    NSHostingView(rootView: viewer.item(L("缓存", "Hit"), value, sky)).fittingSize
                 }
                 precondition(
                     sizes.allSatisfy { $0 == sizes[0] }, "Percentage label wrapped or resized in " + name)

@@ -43,7 +43,9 @@ extension App {
         testClick(CGPoint(x: 105, y: 19))
         await settle()
         precondition(!model.compact && panel.frame.height > 400)
-        for (x, mode) in [(110.0, UsageMode.total), (172.0, .days), (46.0, .fresh)] {
+        for (x, mode) in [
+            (useChinese ? 110.0 : 83, UsageMode.total), (useChinese ? 172.0 : 131, .days), (40.0, .fresh),
+        ] {
             testClick(CGPoint(x: x, y: panel.frame.height - 365))
             await settle()
             precondition(model.chart == mode, "Incorrect chart tab")
@@ -190,8 +192,9 @@ extension App {
 // All previews and view tests deliberately use fictional data.
 func demoReport() -> Report {
     let now = Date()
-    let chat = Chat(id: "demo", title: "示例 · 整理项目资料", path: "", model: "gpt")
-    var r = Report(chats: [chat], chat: chat, mode: "跟随窗口")
+    let chat = Chat(
+        id: "demo", title: L("示例 · 整理项目资料", "Demo · Review a pull request"), path: "", model: "gpt")
+    var r = Report(chats: [chat], chat: chat, mode: L("跟随窗口", "Following"))
     r.days = [210000, 620000, 920000, 415000, 806000, 288000, 514000]
     for (i, rate) in [
         32, 63, 45, 76, 55, 77, 81, 90, 65, 73, 88, 98, 94, 89, 68, 90, 96, 85, 78, 75, 90, 98, 82, 92,

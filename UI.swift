@@ -13,13 +13,13 @@ func units(_ n: Int) -> String {
     return String(n)
 }
 func resetText(_ q: Quota?) -> String {
-    guard let q else { return "暂无回传" }
+    guard let q else { return L("暂无回传", "No snapshot") }
     let seconds = q.reset.timeIntervalSinceNow
-    if seconds <= 0 { return "等待新数据" }
+    if seconds <= 0 { return L("等待新数据", "Awaiting update") }
     let m = Int(ceil(seconds / 60))
-    if m >= 1440 { return "\(m/1440) 天 \(m%1440/60) 小时后重置" }
-    if m >= 60 { return "\(m/60) 小时 \(m%60) 分后重置" }
-    return "\(m) 分钟后重置"
+    if m >= 1440 { return L("\(m/1440) 天 \(m%1440/60) 小时后重置", "Resets in \(m/1440)d \(m%1440/60)h") }
+    if m >= 60 { return L("\(m/60) 小时 \(m%60) 分后重置", "Resets in \(m/60)h \(m%60)m") }
+    return L("\(m) 分钟后重置", "Resets in \(m)m")
 }
 func dateText(_ d: Date?, _ fmt: String = "MM/dd HH:mm") -> String {
     guard let d else { return "—" }
@@ -88,32 +88,44 @@ struct LimitLine: View {
                 Track(number: q?.remaining, tint: quotaColor(q?.remaining, tint))
                 Text(resetText(q)).font(.system(size: 11)).foregroundStyle(.secondary)
             }
-            Text(q != nil && q?.remaining == nil ? "待更新" : pct(q?.remaining)).font(
+            Text(q != nil && q?.remaining == nil ? L("待更新", "—") : pct(q?.remaining)).font(
                 .system(size: 15, weight: .semibold, design: .rounded)
             ).monospacedDigit().frame(width: 52, alignment: .trailing)
-        }.help("重置时间  " + dateText(q?.reset) + "\n数据回传  " + dateText(q?.at))
+        }.help(L("重置时间  ", "Resets  ") + dateText(q?.reset) + L("\n数据回传  ", "\nUpdated  ") + dateText(q?.at))
     }
 }
 enum ShortGroup: String, CaseIterable {
     case session, quotas
     var title: String {
-        self == .session ? "左半 · 上下文与缓存" : "右半 · 5 小时与周额度"
+        self == .session
+            ? L("左半 · 上下文与缓存", "Left · Context and cache")
+            : L("右半 · 5 小时与周额度", "Right · 5-hour and weekly limits")
     }
 }
 enum UsageMode: String, CaseIterable {
     case fresh, total, days
     var label: String {
         switch self {
-        case .fresh: return "新增用量"
-        case .total: return "请求总量"
-        case .days: return "近 7 天"
+        case .fresh: return L("新增用量", "Fresh")
+        case .total: return L("请求总量", "Total")
+        case .days: return L("近 7 天", "7 days")
         }
     }
     var help: String {
         switch self {
-        case .fresh: return "每柱代表一次请求。柱高为未命中缓存的输入加输出，不等于订阅扣费。最右侧是最新请求。"
-        case .total: return "每柱代表一次请求。柱高为全部输入（含缓存）加输出。最右侧是最新请求。"
-        case .days: return "每柱代表一天。按本地日期汇总未归档主会话的输入和输出，含缓存输入。最右侧是今天。"
+        case .fresh:
+            return L(
+                "每柱代表一次请求。柱高为未命中缓存的输入加输出，不等于订阅扣费。最右侧是最新请求。",
+                "Uncached input plus output per request. Newest on the right. This is not a billing metric.")
+        case .total:
+            return L(
+                "每柱代表一次请求。柱高为全部输入（含缓存）加输出。最右侧是最新请求。",
+                "Input including cached tokens, plus output per request. Newest on the right.")
+        case .days:
+            return L(
+                "每柱代表一天。按本地日期汇总未归档主会话的输入和输出，含缓存输入。最右侧是今天。",
+                "Daily input and output across unarchived main threads, including cached tokens. Today is on the right."
+            )
         }
     }
 }
@@ -171,8 +183,8 @@ struct Trend: View {
                     }.frame(width: width, height: barHeight, alignment: .bottom)
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(
-                            (dayMode ? "第 \(n+1) 天" : "第 \(n+1) 次请求")
-                                + (bar.map { "，\($0.total) tokens" } ?? "，暂无记录"))
+                            (dayMode ? L("第 \(n+1) 天", "Day \(n+1)") : L("第 \(n+1) 次请求", "Request \(n+1)"))
+                                + (bar.map { ", \($0.total) tokens" } ?? L("，暂无记录", ", no data")))
                 }
             }
             .frame(width: geo.size.width, height: barHeight, alignment: .bottomTrailing)
@@ -190,7 +202,7 @@ struct Trend: View {
                 if point.hover != next { point.hover = next }
             }
             if bars.isEmpty {
-                Text("暂无请求").font(.caption).foregroundStyle(.secondary)
+                Text(L("暂无请求", "No requests yet")).font(.caption).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }.frame(height: barHeight)
@@ -234,37 +246,45 @@ struct Trend: View {
             HStack {
                 if dayMode {
                     let date = Calendar.current.date(byAdding: .day, value: i - 6, to: Date())
-                    Text(i == 6 ? "今天" : dateText(date, "MM/dd"))
+                    Text(i == 6 ? L("今天", "Today") : dateText(date, "MM/dd"))
                     Spacer()
-                    Text("本机主会话 · 含缓存输入")
+                    Text(L("本机主会话 · 含缓存输入", "Local · incl. cache"))
                     Spacer()
-                    Text("合计 " + units(report.days.reduce(0, +)))
+                    Text(L("合计 ", "Total ") + units(report.days.reduce(0, +)))
                 } else {
-                    legend(sky, mode == .fresh ? "未命中输入" : "输入（含缓存）", current?.input)
+                    legend(
+                        sky, mode == .fresh ? L("未命中输入", "Uncached") : L("输入（含缓存）", "All input"),
+                        current?.input)
                     Spacer()
-                    legend(mint, "输出", sample?.output)
+                    legend(mint, L("输出", "Output"), sample?.output)
                     Spacer()
-                    Text("命中率 " + pct(sample?.rate, dec: true))
+                    Text(L("命中率 ", "Hit rate ") + pct(sample?.rate, dec: true))
                 }
             }.frame(height: 15)
             HStack {
                 if dayMode {
-                    Text("每天一柱，左早右晚")
+                    Text(L("每天一柱，左早右晚", "One bar per day"))
                     Spacer()
-                    Text("悬停查看当日用量")
+                    Text(L("悬停查看当日用量", "Hover for details"))
                 } else if let sample {
-                    Text("请求 \(i+1)/\(bars.count)   " + dateText(sample.at, "HH:mm:ss"))
+                    Text(
+                        L("请求 \(i+1)/\(bars.count)   ", "Request \(i+1)/\(bars.count)   ")
+                            + dateText(sample.at, "HH:mm:ss"))
                     Spacer()
                     if i > 0 {
                         let diff = sample.context - recent[i - 1].context
-                        Text("上下文 " + (diff >= 0 ? "+" : "−") + units(abs(diff)))
+                        Text(L("上下文 ", "Context ") + (diff >= 0 ? "+" : "−") + units(abs(diff)))
                     }
                 } else {
-                    Text("等待会话用量回传")
+                    Text(L("等待会话用量回传", "Waiting for usage data"))
                 }
             }.frame(height: 13)
         }.font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.82)
-            .help(mode.help + "\n悬停查看明细，柱高按当前图中的最大值等比例缩放。")
+            .help(
+                mode.help
+                    + L(
+                        "\n悬停查看明细，柱高按当前图中的最大值等比例缩放。",
+                        "\nHover for details. Each chart scales to its own maximum."))
     }
 }
 final class Model: ObservableObject {
@@ -277,7 +297,7 @@ final class Model: ObservableObject {
     var selectGroup: (ShortGroup) -> Void = { _ in }
     var selectChart: (UsageMode) -> Void = { _ in }
     var shortVisible: Bool { compact && shortened }
-    var lengthAction: String { shortVisible ? "恢复完整状态条" : "缩为短条" }
+    var lengthAction: String { shortVisible ? L("恢复完整状态条", "Show full strip") : L("缩为短条", "Use short strip") }
     var toggle: () -> Void = {}, options: () -> Void = {}, pick: () -> Void = {}, hide: () -> Void = {}
 }
 struct Viewer: View {
@@ -308,26 +328,37 @@ struct Viewer: View {
                 .foregroundStyle(model.shortVisible ? mint : muted)
                 .frame(width: 22, height: 30).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel(model.lengthAction)
-            .help("单击" + model.lengthAction + "，按住拖动，双击恢复贴靠")
+            .help(
+                L("单击", "Click to ") + model.lengthAction
+                    + L("，按住拖动，双击恢复贴靠", " · Drag to move · Double-click to reattach"))
     }
     var strip: some View {
         let short = model.shortVisible
         let first = !short || model.shortGroup == .session
         let last = !short || model.shortGroup == .quotas
-        let label = short ? (first ? "上下文占用、缓存命中率" : "5 小时剩余、周剩余") : "上下文占用、缓存命中率、5 小时剩余、周剩余"
-        let hint = "\(r.chat?.title ?? "等待会话") · \(r.mode)\n\(label)\n单击展开，双击恢复贴靠"
+        let label =
+            short
+            ? (first
+                ? L("上下文占用、缓存命中率", "Context used and cache hit rate")
+                : L("5 小时剩余、周剩余", "5-hour and weekly limits remaining"))
+            : L("上下文占用、缓存命中率、5 小时剩余、周剩余", "Context used, cache hits, 5-hour and weekly limits remaining")
+        let hint =
+            "\(r.chat?.title ?? L("等待会话", "Waiting for a session")) · \(r.mode)\n\(label)\n"
+            + L("单击展开，双击恢复贴靠", "Click to expand · Double-click to reattach")
         return HStack(spacing: short ? 3 : 6) {
             grip
             Button(action: model.toggle) {
                 HStack(spacing: short ? 3 : 6) {
                     if first {
-                        item("上下文", s?.occupancy, contextColor(s?.occupancy))
-                        item("缓存", s?.rate, sky)
+                        item(L("上下文", "Ctx"), s?.occupancy, contextColor(s?.occupancy))
+                        item(L("缓存", "Hit"), s?.rate, sky)
                     }
                     if !short { Divider().frame(height: 14) }
                     if last {
-                        item(short ? "5 小时" : "5h", h?.remaining, quotaColor(h?.remaining, iris))
-                        item(short ? "每周" : "周", w?.remaining, quotaColor(w?.remaining, gold))
+                        item(short ? L("5 小时", "5 hr") : "5h", h?.remaining, quotaColor(h?.remaining, iris))
+                        item(
+                            short ? L("每周", "7d") : L("周", "7d"), w?.remaining, quotaColor(w?.remaining, gold)
+                        )
                     }
                     if !short {
                         Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
@@ -345,56 +376,69 @@ struct Viewer: View {
                 grip
                 Image(systemName: "waveform.path.ecg").font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(mint)
-                Text("Codex 用量").font(.system(size: 15, weight: .semibold))
+                Text(L("Codex 用量", "Codex Usage")).font(.system(size: 15, weight: .semibold))
                 Spacer()
-                icon("ellipsis.circle", "设置", model.options)
-                icon("chevron.up", "收起", model.toggle)
-                icon("xmark", "隐藏悬浮窗", model.hide)
+                icon("ellipsis.circle", L("设置", "Settings"), model.options)
+                icon("chevron.up", L("收起", "Collapse"), model.toggle)
+                icon("xmark", L("隐藏悬浮窗", "Hide overlay"), model.hide)
             }
             Button(action: model.pick) {
                 HStack(spacing: 6) {
-                    Image(systemName: r.mode == "已锁定" ? "pin.fill" : "bubble.left").foregroundStyle(
-                        .secondary)
-                    Text(r.chat?.title ?? "选择对话").lineLimit(1)
+                    Image(systemName: r.mode == L("已锁定", "Pinned") ? "pin.fill" : "bubble.left")
+                        .foregroundStyle(
+                            .secondary)
+                    Text(r.chat?.title ?? L("选择对话", "Choose session")).lineLimit(1)
                     Spacer()
                     Text(r.mode).font(.system(size: 11)).foregroundStyle(.secondary)
                     Image(systemName: "chevron.down").font(.system(size: 10)).foregroundStyle(.secondary)
                 }.padding(.horizontal, 10).frame(height: 32).background(
                     Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 9))
-            }.buttonStyle(.plain).help("选择会话或恢复自动跟随")
+            }.buttonStyle(.plain).help(L("选择会话或恢复自动跟随", "Pin a session or follow the active window"))
             HStack(spacing: 18) {
                 Tile(
-                    label: "上下文占用", value: s?.occupancy, tint: contextColor(s?.occupancy),
-                    sub: s.map { units($0.context) + " / " + units($0.window) } ?? "等待请求",
+                    label: L("上下文占用", "Context used"), value: s?.occupancy, tint: contextColor(s?.occupancy),
+                    sub: s.map { units($0.context) + " / " + units($0.window) }
+                        ?? L("等待请求", "Waiting for request"),
                     icon: "rectangle.stack"
                 )
-                .help("最近一次请求的总 Token 数 ÷ 实际上下文窗口。压缩和待发消息可能造成差异。")
+                .help(
+                    L(
+                        "最近一次请求的总 Token 数 ÷ 实际上下文窗口。压缩和待发消息可能造成差异。",
+                        "Latest total tokens divided by the effective context window. Compaction and pending messages may change this estimate."
+                    ))
                 Divider().frame(height: 91)
                 Tile(
-                    label: "缓存命中率", value: s?.rate, tint: sky,
+                    label: L("缓存命中率", "Cache hit rate"), value: s?.rate, tint: sky,
                     sub: s.map { ($0.cached < 0 ? "—" : units($0.cached)) + " / " + units($0.input) }
-                        ?? "等待请求", icon: "bolt.fill"
+                        ?? L("等待请求", "Waiting for request"), icon: "bolt.fill"
                 )
-                .help("最近一次请求的缓存输入 ÷ 全部输入")
+                .help(L("最近一次请求的缓存输入 ÷ 全部输入", "Cached input divided by total input for the last request"))
             }
             Divider()
             HStack {
-                Text("账号剩余额度").fontWeight(.semibold)
+                Text(L("账号剩余额度", "Remaining limits")).fontWeight(.semibold)
                 Spacer()
-                Text("回传 " + dateText([h?.at, w?.at].compactMap { $0 }.max())).foregroundStyle(.secondary)
-                    .font(.system(size: 11))
+                Text(L("回传 ", "Updated ") + dateText([h?.at, w?.at].compactMap { $0 }.max())).foregroundStyle(
+                    .secondary
+                )
+                .font(.system(size: 11))
             }
-            LimitLine(name: "5 小时", q: h, tint: iris)
-            LimitLine(name: "每周", q: w, tint: gold)
+            LimitLine(name: L("5 小时", "5 hr"), q: h, tint: iris)
+            LimitLine(name: L("每周", "Week"), q: w, tint: gold)
             Divider()
             Trend(report: r, mode: model.chart, select: model.selectChart).id(r.chat?.id)
             Divider()
             HStack(spacing: 5) {
                 Circle().fill(s == nil ? gold : mint).frame(width: 6, height: 6)
-                Text(r.error ?? (r.compacted ? "压缩后等待请求" : (r.chat?.model.uppercased() ?? "等待数据"))).lineLimit(
+                Text(
+                    r.error
+                        ?? (r.compacted
+                            ? L("压缩后等待请求", "Context compacted")
+                            : (r.chat?.model.uppercased() ?? L("等待数据", "Waiting for data")))
+                ).lineLimit(
                     1)
                 Spacer()
-                Text("请求 " + dateText(s?.at))
+                Text(L("请求 ", "Request ") + dateText(s?.at))
             }.font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
         }.padding(.horizontal, 18).padding(.vertical, 14).frame(width: 350)
     }
@@ -413,7 +457,7 @@ struct Viewer: View {
             )
             .contextMenu {
                 Button(model.lengthAction, action: model.changeLength)
-                Menu("短条保留") {
+                Menu(L("短条保留", "Short strip shows")) {
                     ForEach(ShortGroup.allCases, id: \.self) { group in
                         Button {
                             model.selectGroup(group)
@@ -427,9 +471,9 @@ struct Viewer: View {
                     }
                 }
                 Divider()
-                Button("选择会话", action: model.pick)
-                Button(model.compact ? "展开" : "收起", action: model.toggle)
-                Button("隐藏悬浮窗", action: model.hide)
+                Button(L("选择会话", "Choose session"), action: model.pick)
+                Button(model.compact ? L("展开", "Expand") : L("收起", "Collapse"), action: model.toggle)
+                Button(L("隐藏悬浮窗", "Hide overlay"), action: model.hide)
             }
     }
 }
