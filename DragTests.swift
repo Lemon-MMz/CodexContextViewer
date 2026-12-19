@@ -306,6 +306,21 @@ extension App {
         status()
         await delay()
         precondition(!statusPanel.opened && !popup.isVisible, "status icon")
+        for _ in 0..<3 {
+            status()
+            try? await Task.sleep(nanoseconds: 45_000_000)
+            status()
+            precondition(statusPanel.suppressesOverlay)
+            try? await Task.sleep(nanoseconds: 45_000_000)
+        }
+        status()
+        try? await Task.sleep(nanoseconds: 320_000_000)
+        precondition(statusPanel.opened && popup.isVisible && statusPanel.suppressesOverlay)
+        precondition(statusPanel.content.alphaValue == 1)
+        status()
+        try? await Task.sleep(nanoseconds: 380_000_000)
+        precondition(!popup.isVisible && !statusPanel.suppressesOverlay)
+        print("PASS rapid reversals and final overlay release")
         status()
         await delay()
         let other = NSPanel(

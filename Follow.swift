@@ -106,7 +106,7 @@ extension App {
         DispatchQueue.main.async { [weak self] in self?.burst(for: 0.12) }
     }
     func refreshFocus() {
-        if statusPanel.opened { return }
+        if statusPanel.suppressesOverlay { return }
         let wasForeground = foreground
         let front = NSWorkspace.shared.frontmostApplication
         let isHost = front?.bundleIdentifier == "com.openai.codex"
@@ -223,7 +223,7 @@ extension App {
         RunLoop.main.add(timer, forMode: .common)
     }
     func sample(resuming: Bool = false) {
-        guard watching, !testing, !statusPanel.opened else { return }
+        guard watching, !testing, !statusPanel.suppressesOverlay else { return }
         trackingTimer?.invalidate()
         trackingTimer = nil
         let now = ProcessInfo.processInfo.systemUptime
@@ -338,7 +338,7 @@ extension App {
     }
 
     func position(outgoing: CGImage? = nil, returning: Bool = false) {
-        guard !statusPanel.opened else { return }
+        guard !statusPanel.suppressesOverlay else { return }
         guard !panel.tracking else { return }
         guard testing || watching else {
             conceal()

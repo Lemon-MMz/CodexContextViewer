@@ -12,6 +12,7 @@ final class StatusPanel {
     private var global: Any?
     private var epoch = 0
     private(set) var opened = false
+    private(set) var suppressesOverlay = false
     var menuTracking = false
     private weak var owner: App?
 
@@ -94,14 +95,15 @@ final class StatusPanel {
     }
     func toggle() {
         if opened {
-            close()
+            close(fromIcon: true)
             return
         }
         guard let app = owner, let b = app.bar.button, let w = b.window,
             let screen = w.screen ?? NSScreen.main
         else { return }
         epoch &+= 1
-        window.alphaValue = 1
+        let reversing = window.isVisible
+        suppressesOverlay = true
         opened = true
         sync()
         app.panel.cancelPendingClick()
@@ -121,15 +123,20 @@ final class StatusPanel {
         window.ignoresMouseEvents = false
         content.layoutSubtreeIfNeeded()
         content.displayIfNeeded()
-        if let layer = content.layer {
-            layer.removeAnimation(forKey: "viewer.opacity")
-            layer.removeAnimation(forKey: "viewer.transform.translation.y")
-            if !Motion.reduced {
-                Motion.animate(layer, key: "opacity", from: 0, to: 1, duration: 0.11)
+        let layer = content.layer
+        let opacity = reversing ? layer?.presentation()?.opacity ?? 0 : 0
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        content.alphaValue = 1
+        layer?.removeAnimation(forKey: "viewer.opacity")
+        if let layer, !Motion.reduced {
+            Motion.animate(layer, key: "opacity", from: opacity, to: 1, duration: 0.11)
+            if !reversing {
                 Motion.animate(layer, key: "transform.translation.y", from: 5, to: 0, duration: 0.14)
             }
         }
-        window.orderFrontRegardless()
+        if !reversing { window.orderFrontRegardless() }
+        CATransaction.commit()
         global = NSEvent.addGlobalMonitorForEvents(matching: [
             .leftMouseDown, .rightMouseDown, .otherMouseDown,
         ]) { [weak self] event in
@@ -138,7 +145,7 @@ final class StatusPanel {
         }
         app.scheduleData(after: 0.02)
     }
-    func close() {
+    func close(fromIcon: Bool = false) {
         guard opened else { return }
         opened = false
         epoch &+= 1
@@ -148,21 +155,34 @@ final class StatusPanel {
         }
         window.ignoresMouseEvents = true
         let ticket = epoch
+        let restore = { [weak self] in
+            guard let self, self.epoch == ticket else { return }
+            self.suppressesOverlay = false
+            if self.owner?.testing == false { self.owner?.refreshFocus() }
+        }
         let finish = { [weak self] in
             guard let self, self.epoch == ticket else { return }
             self.window.orderOut(nil)
             self.window.ignoresMouseEvents = false
-            self.window.alphaValue = 1
-            if self.owner?.testing == false { self.owner?.refreshFocus() }
+            // Keep the HUD out of the gap between successive icon presses.
+            // Reopening invalidates this callback without delaying the button.
+            if fromIcon {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.14, execute: restore)
+            } else {
+                restore()
+            }
         }
-        if Motion.reduced {
+        guard !Motion.reduced, let layer = content.layer else {
             finish()
             return
         }
-        if let layer = content.layer {
-            let opacity = layer.presentation()?.opacity ?? 1
-            Motion.animate(layer, key: "opacity", from: opacity, to: 0, duration: 0.10)
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.085, execute: finish)
+        let opacity = layer.presentation()?.opacity ?? layer.opacity
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        CATransaction.setCompletionBlock(finish)
+        // Persist the final opacity even if the main queue is busy at completion.
+        content.alphaValue = 0
+        Motion.animate(layer, key: "opacity", from: opacity, to: 0, duration: 0.10)
+        CATransaction.commit()
     }
 }
