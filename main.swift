@@ -206,7 +206,7 @@ final class App: NSObject, NSApplicationDelegate {
                     precondition(!model.compact && ok)
                     testDrag()
                     await testReattach()
-                    testClick(CGPoint(x: 293 + glassPad, y: panel.frame.height - 15 - glassPad))
+                    testClick(CGPoint(x: 291 + glassPad, y: panel.frame.height - 25 - glassPad))
                     try? await Task.sleep(nanoseconds: 400_000_000)
                     position()
                     print("return", panel.frame)
@@ -264,13 +264,13 @@ final class App: NSObject, NSApplicationDelegate {
         let fromTop = h - pt.y - glassPad
         guard x >= 0, x <= innerW, fromTop >= 0, fromTop <= h - glassPad * 2 else { return false }
         // Header row: exclude left 4-dot grip and right circular action buttons (↗, ..., ^, ×).
-        if fromTop <= 36 {
-            return x >= 36 && x <= innerW - 142
+        if fromTop <= 42 {
+            return x >= 44 && x <= innerW - 134
         }
         // Session picker capsule row.
-        if fromTop > 36 && fromTop <= 84 { return false }
+        if fromTop > 42 && fromTop <= 84 { return false }
         // Chart mode tabs row (Fresh / Total / 7 days).
-        if fromTop >= 338 && fromTop <= 382 { return false }
+        if fromTop >= 332 && fromTop <= 376 { return false }
         // All other module areas (KPI squircles, quotas, chart bars, footer) have no click action.
         return true
     }

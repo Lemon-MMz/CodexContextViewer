@@ -81,11 +81,11 @@ extension App {
         for (x, mode) in [
             (useChinese ? 110.0 : 83, UsageMode.total), (useChinese ? 172.0 : 131, .days), (44.0, .fresh),
         ] {
-            testClick(CGPoint(x: x + glassPad, y: panel.frame.height - 361 - glassPad))
+            testClick(CGPoint(x: x + glassPad, y: panel.frame.height - 350 - glassPad))
             await settle()
             precondition(model.chart == mode, "Incorrect chart tab")
         }
-        testClick(CGPoint(x: 293 + glassPad, y: panel.frame.height - 15 - glassPad))
+        testClick(CGPoint(x: 291 + glassPad, y: panel.frame.height - 25 - glassPad))
         await settle()
         verifyShort(.quotas)
         testClick(CGPoint(x: 16 + glassPad, y: 19 + glassPad))
@@ -94,7 +94,7 @@ extension App {
         testClick(CGPoint(x: 105 + glassPad, y: 19 + glassPad))
         await settle()
         precondition(!model.compact)
-        testClick(CGPoint(x: 15 + glassPad, y: panel.frame.height - 15 - glassPad))
+        testClick(CGPoint(x: 27 + glassPad, y: panel.frame.height - 25 - glassPad))
         await settle()
         verifyShort(.quotas)
         print("PASS chart tabs and values, both halves, four-dot button, detail and restore")
@@ -220,7 +220,7 @@ extension App {
         // Expanded card mode: native full-interval double-click on title bar & card body,
         // plus one-click header ↗ reattach button.
         let spots = [
-            CGPoint(x: 90 + glassPad, y: start.height - 15 - glassPad),
+            CGPoint(x: 90 + glassPad, y: start.height - 25 - glassPad),
             CGPoint(x: 105 + glassPad, y: 220 + glassPad),
         ]
         for spot in spots {
@@ -356,7 +356,7 @@ extension App {
                         context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!, atStart: false)
             }
         }
-        send(popup, CGPoint(x: 55 + glassPad, y: popup.frame.height - 15 - glassPad))
+        send(popup, CGPoint(x: 60 + glassPad, y: popup.frame.height - 25 - glassPad))
         await delay()
         precondition(!statusPanel.opened && !popup.isVisible, "header")
         status()
