@@ -423,6 +423,8 @@ final class Model: ObservableObject {
     @Published var compact = true
     var isStatusPanel = false
     @Published var detached = false
+    @Published var pointerInside = false
+    var showsReturn: Bool { detached && pointerInside && !isStatusPanel }
     @Published var shortened = false
     @Published var shortGroup = ShortGroup.session
     @Published var chart = UsageMode.fresh
@@ -506,6 +508,16 @@ struct Viewer: View {
         .help(L("单击", "Click to ") + model.lengthAction + L("，按住拖动", " · Drag to move"))
     }
 
+    // Reserve the same footprint in both states. Remove the glass itself when
+    // hidden so GlassEffectContainer cannot merge it into the strip's edge.
+    @ViewBuilder var returnSlot: some View {
+        if model.showsReturn {
+            stripReattachDroplet.transition(.opacity)
+        } else {
+            Color.clear.frame(width: 38, height: 38).allowsHitTesting(false)
+        }
+    }
+
     var stripReattachDroplet: some View {
         Button(action: model.reattach) {
             Image(systemName: "arrow.up.right")
@@ -574,19 +586,19 @@ struct Viewer: View {
                     GlassEffectContainer(spacing: 12) {
                         HStack(spacing: 6) {
                             mainPill
-                            if showReattach { stripReattachDroplet }
+                            if showReattach { returnSlot }
                         }
                     }
                 } else {
                     HStack(spacing: 6) {
                         mainPill
-                        if showReattach { stripReattachDroplet }
+                        if showReattach { returnSlot }
                     }
                 }
             #else
                 HStack(spacing: 6) {
                     mainPill
-                    if showReattach { stripReattachDroplet }
+                    if showReattach { returnSlot }
                 }
             #endif
         }
@@ -733,6 +745,9 @@ struct Viewer: View {
                         title: L("恢复贴靠右上角", "Reattach to top-right"),
                         tint: accent,
                         action: model.reattach)
+                    .opacity(model.showsReturn ? 1 : 0)
+                    .allowsHitTesting(model.showsReturn)
+                    .accessibilityHidden(!model.showsReturn)
                 }
                 HoverIconButton(symbol: "ellipsis", title: L("设置", "Settings"), action: model.options)
                 HoverIconButton(symbol: "chevron.up", title: L("收起", "Collapse"), action: model.toggle)
@@ -813,6 +828,13 @@ struct Viewer: View {
             .padding(model.isStatusPanel ? 0 : glassPad)
             .font(.system(size: 13))
             .fixedSize()
+            .contentShape(.interaction, Rectangle())
+            .onHover { inside in
+                guard !model.isStatusPanel, model.pointerInside != inside else { return }
+                withAnimation(Motion.reduced ? nil : .easeOut(duration: 0.13)) {
+                    model.pointerInside = inside
+                }
+            }
             .contextMenu {
                 if model.isStatusPanel {
                     Button(L("选择会话", "Choose session"), action: model.pick)

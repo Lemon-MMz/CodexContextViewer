@@ -54,6 +54,8 @@ extension App {
         sendMouse(.leftMouseUp, grip)
         precondition(model.detached && panel.frame.width > full.width + 20)
         await timeDot(detached: true)
+        model.pointerInside = true
+        await settle()
         // Clicking the dynamic floating ↗ liquid droplet on the detached strip reattaches immediately.
         testClick(CGPoint(x: panel.frame.width - 19 - glassPad, y: 19 + glassPad))
         try? await Task.sleep(nanoseconds: 50_000_000)
@@ -192,6 +194,14 @@ extension App {
                 point != nil && model.detached && panel.frame.width > start.width + 20,
                 "Expected detached strip width > \(start.width + 20), got \(panel.frame.width), detached=\(model.detached)"
             )
+            let detachedFrame = panel.frame
+            for inside in [false, true, false, true] {
+                model.pointerInside = inside
+                host.layoutSubtreeIfNeeded()
+                precondition(model.showsReturn == inside && panel.frame == detachedFrame)
+                precondition(ceil(host.fittingSize.width) == detachedFrame.width)
+            }
+            try? await Task.sleep(nanoseconds: 80_000_000)
             testClick(CGPoint(x: panel.frame.width - 19 - glassPad, y: 18 + glassPad))
             try? await Task.sleep(nanoseconds: 80_000_000)
             precondition(
