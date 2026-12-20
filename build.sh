@@ -10,8 +10,8 @@ cat > "$dest/Info.plist" <<'PLIST'
 <key>CFBundleLocalizations</key><array><string>en</string><string>zh-Hans</string></array>
 <key>CFBundleName</key><string>Codex Context Viewer</string>
 <key>CFBundleIdentifier</key><string>local.contextviewer.CodexContextViewer</string>
-<key>CFBundleVersion</key><string>17</string>
-<key>CFBundleShortVersionString</key><string>1.7.1</string>
+<key>CFBundleVersion</key><string>18</string>
+<key>CFBundleShortVersionString</key><string>1.7.2</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleExecutable</key><string>ContextViewer</string>
 <key>CFBundleIconFile</key><string>Viewer.icns</string>

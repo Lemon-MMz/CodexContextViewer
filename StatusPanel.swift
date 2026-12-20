@@ -1,6 +1,18 @@
 import AppKit
 import SwiftUI
 
+// Status items hosted by the system clear their pressed appearance on mouse-up.
+// Draw the persistent selection without intercepting the button's events.
+private final class StatusSelection: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func draw(_ dirtyRect: NSRect) {
+        let rect = bounds.insetBy(dx: 0.5, dy: max(1, (bounds.height - 24) / 2))
+        let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        NSColor.labelColor.withAlphaComponent(contrast ? 0.18 : 0.10).setFill()
+        NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2).fill()
+    }
+}
+
 /// A separate, pre-laid-out panel keeps the HUD's anchor and visibility independent.
 final class StatusPanel {
     let window = NSPanel(
@@ -8,6 +20,8 @@ final class StatusPanel {
         backing: .buffered, defer: false)
     let viewModel = Model()
     lazy var content = NSHostingView(rootView: Viewer(model: viewModel))
+    private let selection = StatusSelection()
+    var hasSelection: Bool { selection.superview != nil }
     private var local: Any?
     private var global: Any?
     private var epoch = 0
@@ -37,7 +51,7 @@ final class StatusPanel {
         window.hidesOnDeactivate = false
         window.backgroundColor = .clear
         window.isOpaque = false
-        window.hasShadow = false
+        window.hasShadow = true
         window.isReleasedWhenClosed = false
         window.title = "Codex Usage · Menu"
         content.wantsLayer = true
@@ -99,6 +113,10 @@ final class StatusPanel {
         epoch &+= 1
         let reversing = window.isVisible
         opened = true
+        selection.frame = b.bounds
+        selection.autoresizingMask = [.width, .height]
+        b.addSubview(selection)
+        b.setAccessibilityExpanded(true)
         sync()
         var anchor = w.convertToScreen(b.convert(b.bounds, to: nil))
         var display = screen
@@ -127,7 +145,10 @@ final class StatusPanel {
                 Motion.animate(layer, key: "transform.translation.y", from: 5, to: 0, duration: 0.14)
             }
         }
-        if !reversing { window.orderFrontRegardless() }
+        if !reversing {
+            window.orderFrontRegardless()
+            window.invalidateShadow()
+        }
         CATransaction.commit()
         global = NSEvent.addGlobalMonitorForEvents(matching: [
             .leftMouseDown, .rightMouseDown, .otherMouseDown,
@@ -140,6 +161,8 @@ final class StatusPanel {
     func close() {
         guard opened else { return }
         opened = false
+        selection.removeFromSuperview()
+        owner?.bar.button?.setAccessibilityExpanded(false)
         epoch &+= 1
         if let global {
             NSEvent.removeMonitor(global)

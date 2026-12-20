@@ -385,6 +385,8 @@ final class App: NSObject, NSApplicationDelegate {
     @objc func status() {
         if NSApp.currentEvent?.type == .rightMouseDown {
             statusPanel.close()
+            bar.button?.highlight(true)
+            defer { bar.button?.highlight(false) }
             menu(false, fromBar: true)
         } else {
             statusPanel.toggle()

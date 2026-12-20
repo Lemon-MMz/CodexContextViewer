@@ -343,6 +343,7 @@ extension App {
         print("First status action ms", 1000 * (CACurrentMediaTime() - start), popup.frame)
         await delay()
         precondition(statusPanel.opened && popup.isVisible && popup.frame.width >= 343)
+        precondition(popup.hasShadow && statusPanel.hasSelection)
         statusPanel.viewModel.selectChart(.fresh)
         statusPanel.sync()
         precondition(statusPanel.viewModel.chart == .fresh)
@@ -356,9 +357,9 @@ extension App {
                         context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!, atStart: false)
             }
         }
-        send(popup, CGPoint(x: 60 + glassPad, y: popup.frame.height - 25 - glassPad))
+        send(popup, CGPoint(x: 190, y: popup.frame.height - 25))
         await delay()
-        precondition(!statusPanel.opened && !popup.isVisible, "header")
+        precondition(!statusPanel.opened && !popup.isVisible && !statusPanel.hasSelection, "header")
         status()
         await delay()
         status()

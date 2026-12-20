@@ -32,14 +32,16 @@ func updatedClockText(_ d: Date?) -> String {
     return dateText(d, Calendar.current.isDateInToday(d) ? "HH:mm" : "MM/dd HH:mm")
 }
 
-// Single focal accent (Apple system blue) + semantic warning/danger colors only.
+// Blue tracks session usage. Bright orange tracks remaining account capacity.
 func focalAccent(for scheme: ColorScheme) -> Color {
     scheme == .dark
         ? Color(red: 0.22, green: 0.60, blue: 1.0)
         : Color(red: 0.0, green: 0.48, blue: 1.0)
 }
-func secondaryInk(for scheme: ColorScheme) -> Color {
-    Color.primary.opacity(scheme == .dark ? 0.50 : 0.36)
+func capacityAccent(for scheme: ColorScheme) -> Color {
+    scheme == .dark
+        ? Color(red: 1.0, green: 0.64, blue: 0.12)
+        : Color(red: 1.0, green: 0.51, blue: 0.02)
 }
 func quietBarInk(for scheme: ColorScheme) -> Color {
     Color.primary.opacity(scheme == .dark ? 0.24 : 0.17)
@@ -54,11 +56,11 @@ func contextColor(_ v: Double?, scheme: ColorScheme) -> Color {
     if v >= 80 { return amber }
     return focalAccent(for: scheme)
 }
-func quotaColor(_ v: Double?, primary: Bool, scheme: ColorScheme) -> Color {
-    guard let v else { return primary ? focalAccent(for: scheme) : secondaryInk(for: scheme) }
+func quotaColor(_ v: Double?, scheme: ColorScheme) -> Color {
+    guard let v else { return capacityAccent(for: scheme) }
     if v <= 10 { return coralRed }
-    if v <= 20 { return amber }
-    return primary ? focalAccent(for: scheme) : secondaryInk(for: scheme)
+    if v <= 20 { return Color(red: 0.97, green: 0.32, blue: 0.08) }
+    return capacityAccent(for: scheme)
 }
 
 struct Donut: View {
@@ -185,12 +187,11 @@ struct SessionRowButton: View {
 struct LimitLine: View {
     let name: String
     let q: Quota?
-    let primary: Bool
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let remaining = q?.remaining
-        let barColor = quotaColor(remaining, primary: primary, scheme: scheme)
+        let barColor = quotaColor(remaining, scheme: scheme)
         let isAlert = (remaining ?? 100) <= 20
         HStack(spacing: 12) {
             Text(name)
@@ -539,7 +540,7 @@ struct Viewer: View {
                 HStack(spacing: short ? 3 : (useChinese ? 6 : 10)) {
                     if first {
                         item(L("上下文", "Ctx"), s?.occupancy, contextColor(s?.occupancy, scheme: scheme))
-                        item(L("缓存", "Hit"), s?.rate, secondaryInk(for: scheme))
+                        item(L("缓存", "Hit"), s?.rate, focalAccent(for: scheme))
                     }
                     if !short {
                         Capsule().fill(Color.primary.opacity(0.15)).frame(width: 1, height: 14)
@@ -547,10 +548,10 @@ struct Viewer: View {
                     if last {
                         item(
                             short ? L("5 小时", "5 hr") : "5h", h?.remaining,
-                            quotaColor(h?.remaining, primary: true, scheme: scheme))
+                            quotaColor(h?.remaining, scheme: scheme))
                         item(
                             short ? L("每周", "7d") : L("周", "7d"), w?.remaining,
-                            quotaColor(w?.remaining, primary: false, scheme: scheme))
+                            quotaColor(w?.remaining, scheme: scheme))
                     }
                     if !short {
                         Image(systemName: "chevron.down")
@@ -655,7 +656,7 @@ struct Viewer: View {
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.82)
-                Track(number: s?.rate, tint: secondaryInk(for: scheme), height: 4)
+                Track(number: s?.rate, tint: focalAccent(for: scheme), height: 4)
                 Text(
                     s.map { ($0.cached < 0 ? "—" : units($0.cached)) + " / " + units($0.input) }
                         ?? L("等待请求", "Waiting")
@@ -701,10 +702,11 @@ struct Viewer: View {
                                 .fixedSize(horizontal: true, vertical: false)
                         }
                         .padding(.horizontal, 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .frame(height: 26)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(SubtlePressButtonStyle())
                     .help(L("收起", "Collapse"))
                 } else {
                     HStack(spacing: 6) {
@@ -724,7 +726,7 @@ struct Viewer: View {
                             ? L("拖动移动，双击恢复贴靠右上角", "Drag to move · Double-click to reattach")
                             : L("拖动移动", "Drag to move"))
                 }
-                Spacer(minLength: 4)
+                if !model.isStatusPanel { Spacer(minLength: 4) }
                 if !model.isStatusPanel && model.detached {
                     HoverIconButton(
                         symbol: "arrow.up.right",
@@ -762,8 +764,8 @@ struct Viewer: View {
                         .font(.system(size: 11.5, weight: qStatus.color == nil ? .medium : .semibold))
                         .foregroundStyle(qStatus.color ?? muted)
                 }
-                LimitLine(name: L("5 小时", "5 hr"), q: h, primary: true)
-                LimitLine(name: L("每周", "Week"), q: w, primary: false)
+                LimitLine(name: L("5 小时", "5 hr"), q: h)
+                LimitLine(name: L("每周", "Week"), q: w)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
@@ -808,7 +810,7 @@ struct Viewer: View {
 
     var body: some View {
         Group { if model.compact { strip } else { card } }
-            .padding(glassPad)
+            .padding(model.isStatusPanel ? 0 : glassPad)
             .font(.system(size: 13))
             .fixedSize()
             .contextMenu {
