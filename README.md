@@ -69,7 +69,13 @@ Working in long Codex sessions means constantly guessing when context compaction
 
 ## Quick Start
 
-### Requirements
+[Download v1.7.2 for Mac](https://github.com/Lemon-MMz/CodexContextViewer/releases/download/v1.7.2/CodexContextViewer-1.7.2-universal.zip) · [SHA-256 checksum](https://github.com/Lemon-MMz/CodexContextViewer/releases/download/v1.7.2/SHA256SUMS.txt)
+
+The universal ZIP includes Apple silicon and Intel builds for macOS 14+. Unzip and drag the app to Applications. The app has an ad-hoc signature and no Apple notarization. macOS may block it. You can also build from source below.
+
+Blue shows session usage and bright orange shows remaining limits. The menu bar panel and floating window can stay open together and remember separate chart choices.
+
+### Source build requirements
 - **macOS 14.0 (Sonoma)** or later (tested on Apple Silicon)
 - **Swift compiler & macOS SDK** (Xcode or Apple Command Line Tools: `xcode-select --install`)
 - *(Optional)* **zstd** (`brew install zstd`) to read compressed archived sessions
@@ -95,11 +101,11 @@ open "build/Codex Context Viewer.app"
 | :--- | :--- |
 | **Click the 4-dot grip** | Collapse between the full strip / panel and the compact 2-metric half-strip (hold & drag to move) |
 | **Right-click strip / menu bar icon** | Choose which pair the compact strip keeps (**Context & Cache** or **5 hr & Week**), pin always-on-top, pick menu bar metric, switch appearance, or enable launch at login |
-| **Click a strip metric** | Open the detail view. Click its title or outside it to return to the previous strip width. |
+| **Click a strip metric** | Open the detail view. Click the up chevron or outside the panel to return to the previous strip width. |
 | **Click the macOS menu bar icon** | Open a separate panel below the icon. Click the icon again, the panel title, or anywhere outside to dismiss it. |
 | **Appearance** | The strip, panel and menu bar share one glass style. Choose Light, Dark or System. macOS 26+ uses Liquid Glass. Older macOS versions use system material. |
 | **Drag anywhere (≥ 4 pt)** | Reposition freely. Drop overlapping the host window to follow relatively; drop outside to pin to screen coordinates; release within 28 pt of the top-right anchor to **magnetically snap back** |
-| **Return to top-right anchor** | Click the dynamic **`↗`** button that appears whenever the strip or panel is detached, drag near the top-right corner to magnet-snap, or **double-click** the expanded panel's title bar / non-button body (uses full native macOS double-click speed, with 0 ms single-click delay everywhere) |
+| **Return to top-right anchor** | Click the dynamic **`↗`** button that appears whenever the strip or panel is detached, drag near the top-right corner to magnet-snap, or **double-click** the expanded panel's title bar / non-button body |
 | **Click the session title** | Lock onto a specific session or switch back to automatic window following |
 | **Switch `Fresh` / `Total` / `7 days`** | Toggle chart modes (persisted across restarts); hover bars or quota bars for exact numbers and reset timestamps |
 
@@ -107,7 +113,7 @@ open "build/Codex Context Viewer.app"
 
 ## Privacy & Security
 
-We designed this tool so you can audit every line of code in minutes (~2,800 lines of plain Swift):
+You can review the data handling in the Swift source.
 
 - **Read-only local access**: Inspects `state_N.sqlite`, session JSONL files under `~/.codex` (or `$CODEX_HOME`), and `~/Library/Logs/com.openai.codex`.
 - **Zero network activity**: Contains no networking code and never transmits telemetry, prompts, or usage statistics.
