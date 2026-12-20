@@ -6,8 +6,8 @@
 <title>Codex Context Viewer · Usage for Mac</title>
 <meta name="description" content="Track Codex context, cache hits and remaining limits on macOS. A local floating strip and an independent menu bar panel.">
 <link rel="icon" href="assets/app-icon.png">
-<link rel="stylesheet" href="site.css">
-<script src="site.js" defer></script>
+<link rel="stylesheet" href="site.css?v=glass2">
+<script src="site.js?v=glass2" defer></script>
 </head>
 <body>
 <header><a class="brand" href="#demo"><img src="assets/app-icon.png" alt="" width="40" height="40">Codex Context Viewer</a>
@@ -25,13 +25,13 @@
 </div>
 <div class="showcase">
 <div class="screen" id="screen">
-<svg class="waves" viewBox="0 0 600 600" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="flow"><stop stop-color="#298fff"/><stop offset=".6" stop-color="#88bcff"/><stop offset="1" stop-color="#ff9d37"/></linearGradient></defs><g id="lines" stroke="url(#flow)" fill="none"></g></svg>
-<div class="menubar"><span data-zh="交互预览   /   示例数据">Interactive preview   /   Sample data</span><button id="menu" aria-label="Menu bar" aria-pressed="false"><svg width="22" height="19" viewBox="0 0 24 20" stroke="currentColor" fill="none" stroke-width="2" stroke-linejoin="round"><path d="M0 10h6L9 2l4 16 3-12 2 4h6"/></svg></button></div>
-<div id="hud"><img id="product" src="en/panel-dark.png" draggable="false" alt="Codex Context Viewer">
+<div class="wall" aria-hidden="true"><i></i><i></i><i></i></div>
+<div class="menubar"><span data-zh="交互预览   /   示例数据">Interactive preview   /   Sample data</span><button id="wall" data-zh="换背景">Backdrop</button><button id="menu" aria-label="Menu bar" aria-pressed="false"><svg width="22" height="19" viewBox="0 0 24 20" stroke="currentColor" fill="none" stroke-width="2" stroke-linejoin="round"><path d="M0 10h6L9 2l4 16 3-12 2 4h6"/></svg></button></div>
+<div id="hud"><img id="product" src="glass/en/panel-dark.png" draggable="false" alt="Codex Context Viewer">
 <button class="hit" id="grip"></button><button class="hit" id="expand"></button>
 <div id="chart"><button data-chart="panel"></button><button data-chart="total"></button><button data-chart="days"></button></div>
 <div id="bars"></div></div>
-<img hidden id="popover" alt="Menu bar panel" src="en/menu-dark.png">
+<img hidden id="popover" alt="Menu bar panel" src="glass/en/menu-dark.png">
 <output id="tip"></output>
 </div>
 <div class="modes"><button data-mode="panel" data-zh="详情">Details</button><button data-mode="strip" data-zh="完整浮条">Full strip</button><button data-mode="short-session" data-zh="会话短条">Session</button><button data-mode="short-quotas" data-zh="额度短条">Limits</button></div>
@@ -40,9 +40,14 @@
 </section>
 <section id="guide">
 <h2 data-zh="浮条跟着窗口，菜单栏随时可查。">Two places to check in.</h2>
+<div class="native">
+<figure><img width="1040" height="1340" loading="lazy" id="native-dark" src="glass/en/native-dark.png" alt="Liquid Glass · Dark"><figcaption data-zh="深色外观">Dark appearance</figcaption></figure>
+<figure><img width="1040" height="1340" loading="lazy" id="native-light" src="glass/en/native-light.png" alt="Liquid Glass · Light"><figcaption data-zh="浅色外观">Light appearance</figcaption></figure>
+</div>
+<p class="caption" data-zh="macOS 原生液态玻璃截图，使用示例数据。上方交互预览通过浏览器模拟玻璃效果。">Captured on macOS with sample data. The interactive preview above simulates Liquid Glass in your browser.</p>
 <div class="pair">
-<article><img id="strip" src="en/strip-dark.png" alt="Floating strip"><h3 data-zh="给代码多留一点空间">Make room for your code</h3><p data-zh="点击四个小点缩短浮条。右键选择保留会话或额度。拖动到顺手的位置，点击 ↗ 重新贴靠。">Click the four dots to shorten the strip. Right-click to keep session or limit metrics. Drag it anywhere and click ↗ to snap it back.</p></article>
-<article><img id="quotas" src="en/short-quotas-dark.png" alt="Remaining limits"><h3 data-zh="蓝色看会话，亮橙看剩余">Blue for usage. Orange for limits.</h3><p data-zh="两组额度显示剩余百分比。点击菜单栏的心电图图标展开或收起详情，悬浮窗保持原位。两边可分别选择图表。">Both limits show the percentage remaining. Click the waveform in the menu bar to toggle details without moving your strip. Each panel remembers its own chart.</p></article>
+<article><h3 data-zh="给代码多留一点空间">Make room for your code</h3><p data-zh="点击四个小点缩短浮条。右键选择保留会话或额度。拖动到顺手的位置，点击 ↗ 重新贴靠。">Click the four dots to shorten the strip. Right-click to keep session or limit metrics. Drag it anywhere and click ↗ to snap it back.</p></article>
+<article><h3 data-zh="蓝色看会话，亮橙看剩余">Blue for usage. Orange for limits.</h3><p data-zh="两组额度显示剩余百分比。点击菜单栏的心电图图标展开或收起详情，悬浮窗保持原位。两边可分别选择图表。">Both limits show the percentage remaining. Click the waveform in the menu bar to toggle details without moving your strip. Each panel remembers its own chart.</p></article>
 </div>
 <div class="privacy"><h3 data-zh="数据留在 Mac 上">Your data stays on your Mac</h3><p data-zh="应用只读本地 Codex 会话和桌面日志。额度以最近一次回传为准，缺少记录时可能显示待更新。网页仅展示模拟数据。">The app reads local Codex sessions and desktop logs. Limits reflect the latest recorded update and may be unavailable. This page uses sample data only.</p></div>
 </section>

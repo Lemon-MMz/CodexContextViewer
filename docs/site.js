@@ -7,11 +7,10 @@ const t = (cn, en) => zh ? cn : en
 const controls = [...document.querySelectorAll('[data-i18n],[data-zh]')]
 controls.forEach(el => el.dataset.en = el.textContent)
 const hud = $('hud'), screenBox = $('screen')
-for(let i=0;i<52;i++){
-  const path = document.createElementNS('http://www.w3.org/2000/svg','path')
-  path.setAttribute('d', 'M -20 '+(240+i*6)+' C 170 '+(570+i*4)+' 340 '+(50+i*10)+' 640 '+(160+i*2))
-  path.setAttribute('opacity', .34+i/110)
-  $('lines').append(path)
+let backdrop=0
+$('wall').onclick=()=>{
+  backdrop=(backdrop+1)%3
+  screenBox.dataset.wall=backdrop
 }
 const asset = name => (zh?'zh/':'en/')+name+'-'+theme+'.png'
 const hits = [32,63,45,76,55,77,81,90,65,73,88,98,94,89,68,90,96,85,78,75,90,98,82,92]
@@ -43,14 +42,13 @@ function render(){
   $('menu').ariaLabel=t('菜单栏面板','Menu bar panel')
   const panel=mode==='panel', short=mode.startsWith('short')
   hud.className=short?'short':mode
-  $('product').src=asset(panel?chart:mode)
-  $('strip').src=asset('strip')
-  $('quotas').src=asset('short-quotas')
-  $('popover').src=asset('menu')
+  $('product').src='glass/'+asset(panel?chart:mode)
+  for(const tone of ['light','dark']) $('native-'+tone).src='glass/'+t('zh','en')+'/native-'+tone+'.png'
+  $('popover').src='glass/'+asset('menu')
   $('chart').hidden=$('bars').hidden=!panel
   $('grip').ariaLabel=short?t('恢复完整浮条','Full strip'):t('缩短','Shorten')
   $('expand').ariaLabel=panel?t('收起','Collapse'):t('展开','Expand')
-  $('hint').textContent=panel?t('试试切换图表，或点右上角的心电图打开菜单栏面板。','Switch charts or click the waveform above for the menu bar panel.'):t('点四个小点切换长短，点击数值展开，拖动试试。','Click the dots to resize, a metric to expand, or drag to move.')
+  $('hint').textContent=panel?t('拖动面板或换个背景，看看玻璃下的颜色如何变化。','Drag the panel or switch backdrops to see the glass pick up color.'):t('点四个小点切换长短，点击数值展开，拖动试试。','Click the dots to resize, a metric to expand, or drag to move.')
   $('tip').textContent=''
   document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===mode))
   document.querySelectorAll('[data-chart]').forEach((b,i)=>{
@@ -77,6 +75,7 @@ $('expand').onclick=()=>choose(mode==='panel'?last:'panel')
 $('grip').onclick=()=>choose(mode.startsWith('short')?'strip':last==='short-quotas'?last:'short-session')
 let drag
 hud.onpointerdown=e=>{
+  if(e.pointerType==='touch' && e.target.closest('#chart')) return
   if(e.button!==0)return
   const r=hud.getBoundingClientRect()
   drag={x:e.clientX,y:e.clientY,r}
