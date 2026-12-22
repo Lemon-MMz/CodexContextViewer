@@ -340,7 +340,7 @@ func fullPercentageFixture() -> Report {
 
 extension App {
     @MainActor func testStatus() async {
-        func delay() async { try? await Task.sleep(nanoseconds: 210_000_000) }
+        func delay() async { try? await Task.sleep(nanoseconds: 390_000_000) }
         let bounds = CGRect(x: 1512, y: 50, width: 1440, height: 850)
         let size = CGSize(width: 350, height: 539)
         for x in [1513.0, 2150, 2940] {
@@ -348,6 +348,12 @@ extension App {
             let rect = StatusPanel.placement(anchor: anchor, screen: bounds, size: size)
             precondition(bounds.contains(rect) && rect.maxY == 895)
             if x == 2150 { precondition(rect.midX == anchor.midX) }
+            let pivot = CGPoint(x: min(rect.width, max(0, x - rect.minX)), y: rect.height)
+            for scale in [0.065, 0.4, 1.0] {
+                let t = StatusPanel.transform(scale: scale, pivot: pivot)
+                let fixed = pivot.applying(CATransform3DGetAffineTransform(t))
+                precondition(hypot(fixed.x - pivot.x, fixed.y - pivot.y) < 0.01, "menu anchor drift")
+            }
         }
         await delay()
         // System-hosted status items also send a windowless screen-space press.
@@ -414,7 +420,13 @@ extension App {
         await delay()
         status()
         await delay()
-        precondition(!statusPanel.opened && !popup.isVisible, "status icon")
+        precondition(!statusPanel.opened && !popup.isVisible && popup.alphaValue == 0, "status icon")
+        precondition(!statusPanel.hasSelection && !popup.ignoresMouseEvents)
+        // Two clicks in the same run-loop cycle must not leave a visible shadow or a stale completion.
+        status()
+        status()
+        await delay()
+        precondition(!popup.isVisible && popup.alphaValue == 0)
         for _ in 0..<3 {
             status()
             try? await Task.sleep(nanoseconds: 45_000_000)
@@ -423,12 +435,21 @@ extension App {
             try? await Task.sleep(nanoseconds: 45_000_000)
         }
         status()
-        try? await Task.sleep(nanoseconds: 320_000_000)
-        precondition(statusPanel.opened && popup.isVisible)
+        await delay()
+        precondition(statusPanel.opened && popup.isVisible && popup.alphaValue == 1)
         precondition(statusPanel.content.alphaValue == 1)
         status()
-        try? await Task.sleep(nanoseconds: 380_000_000)
-        precondition(!popup.isVisible)
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        if !Motion.reduced {
+            precondition(popup.ignoresMouseEvents && popup.isVisible)
+        }
+        status()
+        await delay()
+        precondition(statusPanel.opened && popup.isVisible && popup.alphaValue == 1)
+        precondition(statusPanel.hasSelection && !popup.ignoresMouseEvents)
+        status()
+        await delay()
+        precondition(!popup.isVisible && popup.alphaValue == 0)
         verifyOverlay()
         print("PASS rapid reversals, independent overlay geometry and charts")
         panel.orderOut(nil)

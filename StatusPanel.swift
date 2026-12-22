@@ -21,6 +21,11 @@ final class StatusPanel {
     let viewModel = Model()
     lazy var content = NSHostingView(rootView: Viewer(model: viewModel))
     private let selection = StatusSelection()
+    // The hosting view and its glass stay together inside one unflipped layer.
+    private let surface = NSView()
+    private var originX: CGFloat = 0
+    private static let transitionKey = "viewer.menu"
+    private static let seed: CGFloat = 0.065
     var hasSelection: Bool { selection.superview != nil }
     private var local: Any?
     private var global: Any?
@@ -57,9 +62,18 @@ final class StatusPanel {
         window.isReleasedWhenClosed = false
         window.title = "Codex Usage · Menu"
         content.wantsLayer = true
-        window.contentView = content
+        let container = NSView()
+        container.wantsLayer = true
+        surface.wantsLayer = true
+        window.contentView = container
         sync()
         window.setContentSize(content.fittingSize)
+        surface.frame = container.bounds
+        surface.autoresizingMask = [.width, .height]
+        container.addSubview(surface)
+        content.frame = surface.bounds
+        content.autoresizingMask = [.width, .height]
+        surface.addSubview(content)
         content.layoutSubtreeIfNeeded()
         content.displayIfNeeded()
         local = NSEvent.addLocalMonitorForEvents(matching: [
@@ -92,7 +106,7 @@ final class StatusPanel {
         return host.convertToScreen(button.convert(button.bounds, to: nil)).contains(point)
     }
 
-    @objc private func spaceChanged() { close() }
+    @objc private func spaceChanged() { close(animated: false) }
 
     func sync() {
         guard let app = owner else { return }
@@ -131,27 +145,12 @@ final class StatusPanel {
             }
         }
         let rect = Self.placement(anchor: anchor, screen: display.visibleFrame, size: content.fittingSize)
-        window.setFrame(rect, display: false)
+        originX = min(rect.width, max(0, anchor.midX - rect.minX))
+        if window.frame != rect { window.setFrame(rect, display: false) }
         window.ignoresMouseEvents = false
         content.layoutSubtreeIfNeeded()
         content.displayIfNeeded()
-        let layer = content.layer
-        let opacity = reversing ? layer?.presentation()?.opacity ?? 0 : 0
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        content.alphaValue = 1
-        layer?.removeAnimation(forKey: "viewer.opacity")
-        if let layer, !Motion.reduced {
-            Motion.animate(layer, key: "opacity", from: opacity, to: 1, duration: 0.11)
-            if !reversing {
-                Motion.animate(layer, key: "transform.translation.y", from: 5, to: 0, duration: 0.14)
-            }
-        }
-        if !reversing {
-            window.orderFrontRegardless()
-            window.invalidateShadow()
-        }
-        CATransaction.commit()
+        transition(opening: true, fresh: !reversing)
         // Synthetic tests exercise outside dismissal with a local window.
         // Real desktop clicks must not race their scripted open/close sequence.
         guard !app.testing else { return }
@@ -163,7 +162,7 @@ final class StatusPanel {
         }
         app.scheduleData(after: 0.02)
     }
-    func close() {
+    func close(animated: Bool = true) {
         guard opened else { return }
         opened = false
         selection.removeFromSuperview()
@@ -174,23 +173,78 @@ final class StatusPanel {
             self.global = nil
         }
         window.ignoresMouseEvents = true
+        transition(opening: false, animated: animated)
+    }
+
+    // Expand out of the menu item, even when the panel is clamped to a screen edge.
+    // Scaling the complete surface avoids resizing text or laying out glass on each frame.
+    static func transform(scale: CGFloat, pivot: CGPoint) -> CATransform3D {
+        var t = CATransform3DMakeScale(scale, scale, 1)
+        t.m41 = pivot.x * (1 - scale)
+        t.m42 = pivot.y * (1 - scale)
+        return t
+    }
+
+    private func transition(opening: Bool, fresh: Bool = false, animated: Bool = true) {
         let ticket = epoch
+        let layer = surface.layer
+        let live = fresh ? nil : layer?.presentation()
+        let fromScale = fresh ? Self.seed : live?.transform.m11 ?? (opening ? Self.seed : 1)
+        let toScale: CGFloat = opening ? 1 : Self.seed
+        let distance = abs(toScale - fromScale) / (1 - Self.seed)
+        let duration = (opening ? 0.34 : 0.22) * sqrt(distance)
+        let moving = animated && !Motion.reduced && distance > 0.002 && layer != nil
         let finish = { [weak self] in
-            guard let self, self.epoch == ticket else { return }
+            guard let self, self.epoch == ticket, !self.opened else { return }
+            self.epoch &+= 1
+            self.window.alphaValue = 0
             self.window.orderOut(nil)
+            self.surface.layer?.removeAnimation(forKey: Self.transitionKey)
             self.window.ignoresMouseEvents = false
         }
-        guard !Motion.reduced, let layer = content.layer else {
-            finish()
-            return
-        }
-        let opacity = layer.presentation()?.opacity ?? layer.opacity
+
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        CATransaction.setCompletionBlock(finish)
-        // Persist the final opacity even if the main queue is busy at completion.
-        content.alphaValue = 0
-        Motion.animate(layer, key: "opacity", from: opacity, to: 0, duration: 0.10)
+        layer?.removeAnimation(forKey: Self.transitionKey)
+        if fresh { window.alphaValue = 0 }
+        if moving, let layer {
+            let pivot = CGPoint(x: originX - layer.position.x, y: surface.bounds.height - layer.position.y)
+            let scale = CABasicAnimation(keyPath: "transform")
+            scale.fromValue = NSValue(caTransform3D: Self.transform(scale: fromScale, pivot: pivot))
+            scale.toValue = NSValue(caTransform3D: Self.transform(scale: toScale, pivot: pivot))
+            scale.duration = duration
+            scale.timingFunction = opening
+                ? CAMediaTimingFunction(controlPoints: 0.19, 0.51, 0.23, 1)
+                : CAMediaTimingFunction(controlPoints: 0.29, 0.04, 0.43, 0.94)
+            // Hold the final scale until AppKit has ordered the window out.
+            scale.fillMode = .forwards
+            scale.isRemovedOnCompletion = opening
+            layer.add(scale, forKey: Self.transitionKey)
+        }
+        if fresh {
+            window.orderFrontRegardless()
+            window.invalidateShadow()
+        }
         CATransaction.commit()
+        // The system shadow and the Liquid Glass backdrop are window-server
+        // effects. Fading only the SwiftUI layer can leave their outline behind.
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = moving ? duration : 0
+            context.timingFunction = opening
+                ? CAMediaTimingFunction(controlPoints: 0.05, 1, 0.22, 1)
+                : CAMediaTimingFunction(controlPoints: 0.56, 0, 0.78, 0.62)
+            window.animator().alphaValue = opening ? 1 : 0
+        } completionHandler: {
+            if !opening { finish() }
+        }
+        // A nested AppKit animation group can delay its completion callback even
+        // after alpha reaches zero. Bound the lifetime of the transparent panel.
+        if !opening {
+            if moving {
+                DispatchQueue.main.asyncAfter(deadline: .now() + duration + 0.035, execute: finish)
+            } else {
+                finish()
+            }
+        }
     }
 }
