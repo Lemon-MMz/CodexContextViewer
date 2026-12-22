@@ -42,6 +42,7 @@ struct Sample: Equatable {
 struct Report: Equatable {
     var chats = [Chat](), chat: Chat?, mode = L("等待会话", "Waiting for a session"), samples = [Sample]()
     var limits = [Int: Quota](), days = [Int](repeating: 0, count: 7), compacted = false
+    var dailyOutput = [Int](repeating: 0, count: 7)
     var current: Sample? { compacted ? nil : samples.last }
     var error: String?
 }
@@ -95,7 +96,7 @@ let zstdExecutable = ["/opt/homebrew/bin/zstd", "/usr/local/bin/zstd", "/usr/bin
 
 final class Tail {
     private(set) var samples = [Sample](), limits = [Int: Quota](), compacted = false
-    private(set) var totals = [Date: Int]()
+    private(set) var totals = [Date: (total: Int, output: Int)]()
     private var offset: UInt64 = 0, skipping = false
     private var stamp: Stamp?, failedArchive: Stamp?
     private var week = Week(now: Date(), calendar: .current)
@@ -140,8 +141,10 @@ final class Tail {
         samples.append(sample)
         compacted = false
         if time < week.edges[7], let day = week.edges.last(where: { $0 <= time }) {
-            let current = totals[day, default: 0]
-            if current <= Int.max - input - output { totals[day] = current + input + output }
+            let current = totals[day, default: (total: 0, output: 0)]
+            if current.total <= Int.max - input - output {
+                totals[day] = (current.total + input + output, current.output + output)
+            }
         }
     }
 
@@ -459,9 +462,10 @@ final class Reader {
             for (span, q) in t.limits where q.at > (r.limits[span]?.at ?? .distantPast) {
                 r.limits[span] = q
             }
-            for (day, total) in t.totals {
-                if let i = week.edges.firstIndex(of: day), i < 7, total <= Int.max - r.days[i] {
-                    r.days[i] += total
+            for (day, usage) in t.totals {
+                if let i = week.edges.firstIndex(of: day), i < 7, usage.total <= Int.max - r.days[i] {
+                    r.days[i] += usage.total
+                    r.dailyOutput[i] += usage.output
                 }
             }
         }

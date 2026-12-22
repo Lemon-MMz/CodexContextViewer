@@ -23,6 +23,9 @@ extension App {
         precondition(MeterStyle.context(90) == MeterStyle.critical)
         print("PASS session and quota color thresholds")
         let demo = model.report
+        let week = UsageBar.series(demo, mode: .days)
+        precondition(week.compactMap { $0?.total } == demo.days)
+        precondition(week.compactMap { $0?.output } == demo.dailyOutput)
         let fresh = UsageBar.series(demo, mode: .fresh)
         let total = UsageBar.series(demo, mode: .total)
         precondition(fresh.count == 24 && total.count == 24)
@@ -294,6 +297,7 @@ func demoReport() -> Report {
     let chat = Chat(
         id: "demo", title: L("示例 · 整理项目资料", "Demo · Review a pull request"), path: "", model: "gpt")
     var r = Report(chats: [chat], chat: chat, mode: L("跟随窗口", "Following"))
+    r.dailyOutput = [24000, 73000, 98000, 31000, 87000, 49000, 64000]
     r.days = [210000, 620000, 920000, 415000, 806000, 288000, 514000]
     for (i, rate) in [
         32, 63, 45, 76, 55, 77, 81, 90, 65, 73, 88, 98, 94, 89, 68, 90, 96, 85, 78, 75, 90, 98, 82, 92,

@@ -32,8 +32,7 @@ func updatedClockText(_ d: Date?) -> String {
     return dateText(d, Calendar.current.isDateInToday(d) ? "HH:mm" : "MM/dd HH:mm")
 }
 
-// Keep controls and session meters neutral. Reserve the system accent for
-// remaining capacity and the selected chart sample, regardless of wallpaper.
+// Keep the alert thresholds independent of the display palette.
 enum MeterStyle {
     // A little foreground contrast helps thin arcs on translucent surfaces.
     static var accent: Color {
@@ -60,10 +59,51 @@ enum MeterStyle {
     }
 }
 
-func quietBarInk(for scheme: ColorScheme) -> Color {
-    Color.primary.opacity(scheme == .dark ? 0.24 : 0.17)
+// Opaque ink keeps small labels legible when the glass picks up wallpaper color.
+// High contrast uses the platform label color, including in light appearance.
+struct PanelInk: DynamicProperty {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private func tone(_ light: Color, dark opacity: Double) -> Color {
+        if contrast == .increased { return .primary }
+        return scheme == .light ? light : .primary.opacity(opacity)
+    }
+
+    var value: Color { tone(Color(red: 0.21, green: 0.27, blue: 0.36), dark: 1) }
+    var label: Color { tone(Color(red: 0.27, green: 0.33, blue: 0.41), dark: 0.88) }
+    var note: Color { tone(Color(red: 0.32, green: 0.38, blue: 0.46), dark: 0.68) }
+    var session: Color { tone(Color(red: 0.42, green: 0.55, blue: 0.72), dark: 0.78) }
+    var input: Color {
+        scheme == .dark ? Color(red: 0.26, green: 0.85, blue: 1) : Color(red: 0.04, green: 0.67, blue: 0.92)
+    }
+    var peak: Color {
+        scheme == .dark ? Color(red: 0.53, green: 0.48, blue: 1) : Color(red: 0.32, green: 0.32, blue: 0.95)
+    }
+    var output: Color {
+        scheme == .dark ? Color(red: 1, green: 0.55, blue: 0.87) : Color(red: 0.82, green: 0.23, blue: 0.69)
+    }
+    func quota(_ value: Double?) -> Color {
+        if scheme == .light, contrast != .increased, let value, value > 20 {
+            return Color(red: 0.25, green: 0.47, blue: 0.90)
+        }
+        return MeterStyle.quota(value)
+    }
+    func context(_ value: Double?) -> Color {
+        if let value, value < 80 { return session }
+        return MeterStyle.context(value)
+    }
+    func alert(_ color: Color) -> Color {
+        if contrast == .increased { return .primary }
+        if #available(macOS 15, *) {
+            return color.mix(with: .primary, by: scheme == .light ? 0.38 : 0.18)
+        }
+        return scheme == .light ? value : color
+    }
+    var figureWeight: Font.Weight {
+        scheme == .light && contrast != .increased ? .semibold : .bold
+    }
 }
-let muted = Color.primary.opacity(0.68)
 
 struct Donut: View {
     let number: Double?
@@ -155,6 +195,7 @@ private struct SubtlePressButtonStyle: ButtonStyle {
 }
 
 struct SessionRowButton: View {
+    private let ink = PanelInk()
     let title: String
     let mode: String
     let pinned: Bool
@@ -167,18 +208,18 @@ struct SessionRowButton: View {
             HStack(spacing: 7) {
                 Image(systemName: pinned ? "pin.fill" : "bubble.left")
                     .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(muted)
+                    .foregroundStyle(ink.note)
                 Text(title)
                     .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(ink.value)
                     .lineLimit(1)
                 Spacer()
                 Text(mode)
                     .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(muted)
+                    .foregroundStyle(ink.note)
                 Image(systemName: "chevron.down")
                     .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundStyle(muted)
+                    .foregroundStyle(ink.note)
             }
             .padding(.horizontal, 12)
             .frame(height: 30)
@@ -202,27 +243,28 @@ struct SessionRowButton: View {
 }
 
 struct LimitLine: View {
+    private let ink = PanelInk()
     let name: String
     let q: Quota?
 
     var body: some View {
         let remaining = q?.remaining
-        let barColor = MeterStyle.quota(remaining)
+        let barColor = ink.quota(remaining)
         let isAlert = (remaining ?? 100) <= 20
         HStack(spacing: 12) {
             Text(name)
                 .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(Color.primary.opacity(0.86))
+                .foregroundStyle(ink.label)
                 .frame(width: 42, alignment: .leading)
             VStack(alignment: .leading, spacing: 5) {
                 Track(number: remaining, tint: barColor, height: 5.5)
                 Text(resetText(q))
                     .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(muted)
+                    .foregroundStyle(ink.note)
             }
             Text(q != nil && remaining == nil ? L("待更新", "—") : pct(remaining))
-                .font(.system(size: 15, weight: .bold, design: .rounded))
-                .foregroundStyle(isAlert ? barColor : .primary)
+                .font(.system(size: 15, weight: ink.figureWeight, design: .rounded))
+                .foregroundStyle(isAlert ? ink.alert(barColor) : ink.value)
                 .monospacedDigit()
                 .frame(width: 50, alignment: .trailing)
         }
@@ -273,7 +315,11 @@ struct UsageBar {
     var total: Int { input + output }
 
     static func series(_ report: Report, mode: UsageMode) -> [UsageBar?] {
-        if mode == .days { return report.days.map { UsageBar(input: $0, output: 0) } }
+        if mode == .days {
+            return zip(report.days, report.dailyOutput).map { total, output in
+                UsageBar(input: total - output, output: output)
+            }
+        }
         return report.samples.suffix(24).map { s in
             if mode == .fresh && !(0...s.input).contains(s.cached) { return nil }
             return UsageBar(input: mode == .fresh ? s.input - s.cached : s.input, output: s.output)
@@ -286,6 +332,7 @@ final class FocusPoint: ObservableObject {
 }
 
 struct Trend: View {
+    private let ink = PanelInk()
     let report: Report
     let mode: UsageMode
     let select: (UsageMode) -> Void
@@ -299,8 +346,6 @@ struct Trend: View {
     func chart(_ bars: [UsageBar?], selected: Int) -> some View {
         let maximum = CGFloat(max(1, bars.compactMap { $0?.total }.max() ?? 0))
         let spacing: CGFloat = dayMode ? 8 : 3.5
-        let activeColor = MeterStyle.accent
-        let quietColor = quietBarInk(for: scheme)
         return GeometryReader { geo in
             let pitch = (geo.size.width + spacing) / CGFloat(max(bars.count, 1))
             let width = min(dayMode ? 42 : 14, pitch - spacing)
@@ -310,12 +355,24 @@ struct Trend: View {
                     let height = max(bar == nil ? 0 : 3, barHeight * CGFloat(bar?.total ?? 0) / maximum)
                     let isSelected = n == selected
                     ZStack(alignment: .bottom) {
-                        if bar != nil {
-                            RoundedRectangle(
-                                cornerRadius: min(3.5, max(2, width * 0.36)), style: .continuous
-                            )
-                            .fill(isSelected ? activeColor : quietColor)
-                            .frame(width: width, height: height, alignment: .bottom)
+                        if let bar, bar.total > 0 {
+                            let shape = RoundedRectangle(cornerRadius: min(3.5, width * 0.36), style: .continuous)
+                            let outputHeight = height * (CGFloat(bar.output) / CGFloat(bar.total))
+                            let inputHeight = height - outputHeight
+                            VStack(spacing: 0) {
+                                ink.output.frame(height: outputHeight)
+                                // Use one vertical color scale for the entire plot.
+                                LinearGradient(colors: [ink.input, ink.peak], startPoint: .bottom, endPoint: .top)
+                                    .frame(height: barHeight)
+                                    .frame(height: inputHeight, alignment: .bottom)
+                                    .clipped()
+                            }
+                            .frame(width: width, height: height)
+                            .clipShape(shape)
+                            .overlay(shape.inset(by: -1).stroke(isSelected ? ink.value : Color.clear, lineWidth: 1))
+                            .opacity(isSelected ? 1 : 0.94)
+                        } else if bar != nil {
+                            Capsule().fill(ink.note).frame(width: width, height: 1)
                         } else {
                             Text("–").font(.caption2).foregroundStyle(.secondary)
                         }
@@ -324,7 +381,10 @@ struct Trend: View {
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(
                         (dayMode ? L("第 \(n+1) 天", "Day \(n+1)") : L("第 \(n+1) 次请求", "Request \(n+1)"))
-                            + (bar.map { ", \($0.total) tokens" } ?? L("，暂无记录", ", no data")))
+                            + (bar.map {
+                                ", \($0.total) tokens" + L("，输入 ", ", input ") + String($0.input)
+                                    + L("，输出 ", ", output ") + String($0.output)
+                            } ?? L("，暂无记录", ", no data")))
                 }
             }
             .frame(width: geo.size.width, height: barHeight, alignment: .bottomTrailing)
@@ -379,7 +439,7 @@ struct Trend: View {
                                         )
                                     }
                                 }
-                                .foregroundStyle(isActive ? Color.primary : muted)
+                                .foregroundStyle(isActive ? ink.value : ink.note)
                                 .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
@@ -391,36 +451,41 @@ struct Trend: View {
                 Spacer(minLength: 4)
                 Text(current.map { $0.total.formatted() + " tokens" } ?? "—")
                     .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(ink.value)
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.80)
             }
             chart(bars, selected: i)
             HStack(spacing: 6) {
-                if dayMode {
-                    let date = Calendar.current.date(byAdding: .day, value: i - 6, to: Date())
-                    Text(
-                        (i == 6 ? L("今天", "Today") : dateText(date, "MM/dd"))
-                            + L(" · 含缓存输入", " · incl. cache"))
-                    Spacer()
-                    Text(L("7 天合计 ", "7d total ") + units(report.days.reduce(0, +)))
-                } else if let current {
-                    let inputLabel = mode == .fresh ? L("新增输入 ", "Fresh ") : L("全部输入 ", "Input ")
-                    Text(inputLabel + units(current.input) + L(" · 输出 ", " · Out ") + (sample.map { units($0.output) } ?? "—"))
-                    Spacer()
-                    Text(
-                        point.hover != nil && sample != nil
+                if let current {
+                    let inputLabel = mode == .fresh ? L("新增输入", "Fresh") : L("输入", "Input")
+                    HStack(spacing: 3) {
+                        Circle().fill(ink.input).frame(width: 6, height: 6)
+                        Text(inputLabel + " " + units(current.input))
+                    }
+                    HStack(spacing: 3) {
+                        Circle().fill(ink.output).frame(width: 6, height: 6)
+                        Text(L("输出 ", "Out ") + units(current.output))
+                    }
+                    Spacer(minLength: 0)
+                    if dayMode {
+                        let date = Calendar.current.date(byAdding: .day, value: i - 6, to: Date())
+                        Text((i == 6 ? L("今天", "Today") : dateText(date, "MM/dd"))
+                            + L(" · 7 天 ", " · 7d ") + units(report.days.reduce(0, +)))
+                    } else {
+                        Text(point.hover != nil && sample != nil
                             ? L("请求 \(i+1)/\(bars.count) · ", "#\(i+1)/\(bars.count) · ")
                                 + dateText(sample?.at, "HH:mm")
                             : L("请求 \(i+1)/\(bars.count)", "Request \(i+1)/\(bars.count)"))
+                    }
                 } else {
                     Text(L("等待会话用量回传", "Waiting for usage data"))
                     Spacer()
                 }
             }
             .font(.system(size: 11.5, weight: .medium))
-            .foregroundStyle(muted)
+            .foregroundStyle(ink.note)
             .monospacedDigit()
             .lineLimit(1)
             .minimumScaleFactor(0.84)
@@ -429,8 +494,8 @@ struct Trend: View {
         .help(
             mode.help
                 + L(
-                    "\n悬停柱子查看单次明细，柱高按当前最大值等比例缩放。",
-                    "\nHover any bar for details. Heights scale to the current chart maximum."))
+                    "\n蓝色为输入，紫粉色为输出。悬停查看明细，柱高按当前最大值等比例缩放。",
+                    "\nBlue shows input, pink shows output. Hover for details. Heights scale to the chart maximum."))
     }
 }
 
@@ -455,6 +520,7 @@ final class Model: ObservableObject {
 let glassPad: CGFloat = 8
 
 struct Viewer: View {
+    private let ink = PanelInk()
     @ObservedObject var model: Model
     var tracksPointer = true
     var offscreenPreview = false
@@ -496,12 +562,12 @@ struct Viewer: View {
             Donut(number: val, tint: tint)
             Text(label)
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(Color.primary.opacity(0.88))
+                .foregroundStyle(ink.label)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
             Text(pct(val))
-                .font(.system(size: 12, weight: .bold, design: .rounded))
-                .foregroundStyle(.primary)
+                .font(.system(size: 12, weight: ink.figureWeight, design: .rounded))
+                .foregroundStyle(ink.value)
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
@@ -560,8 +626,8 @@ struct Viewer: View {
             Button(action: model.toggle) {
                 HStack(spacing: short ? 3 : (useChinese ? 6 : 10)) {
                     if first {
-                        item(L("上下文", "Ctx"), s?.occupancy, MeterStyle.context(s?.occupancy))
-                        item(L("缓存", "Hit"), s?.rate, MeterStyle.session)
+                        item(L("上下文", "Ctx"), s?.occupancy, ink.context(s?.occupancy))
+                        item(L("缓存", "Hit"), s?.rate, ink.session)
                     }
                     if !short {
                         Capsule().fill(Color.primary.opacity(0.15)).frame(width: 1, height: 14)
@@ -569,10 +635,10 @@ struct Viewer: View {
                     if last {
                         item(
                             short ? L("5 小时", "5 hr") : "5h", h?.remaining,
-                            MeterStyle.quota(h?.remaining))
+                            ink.quota(h?.remaining))
                         item(
                             short ? L("每周", "7d") : L("周", "7d"), w?.remaining,
-                            MeterStyle.quota(w?.remaining))
+                            ink.quota(w?.remaining))
                     }
                     if !short {
                         Image(systemName: "chevron.down")
@@ -615,7 +681,7 @@ struct Viewer: View {
 
     var metricsZone: some View {
         let occ = s?.occupancy
-        let ctxTint = MeterStyle.context(occ)
+        let ctxTint = ink.context(occ)
         let showCtxBadge = (occ ?? 0) >= 80
         let badgeText = (occ ?? 0) >= 90 ? L("即将满载", "Critical") : L("临近压缩", "High")
 
@@ -625,20 +691,20 @@ struct Viewer: View {
                 HStack(spacing: 6) {
                     Text(L("上下文占用", "Context used"))
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(muted)
+                        .foregroundStyle(ink.label)
                     Spacer(minLength: 2)
                     if showCtxBadge {
                         Text(badgeText)
                             .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(ctxTint)
+                            .foregroundStyle(ink.alert(ctxTint))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1.5)
                             .background(ctxTint.opacity(0.16), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                     }
                 }
                 Text(pct(occ, dec: true))
-                    .font(.system(size: 30, weight: .bold, design: .rounded))
-                    .foregroundStyle(.primary)
+                    .font(.system(size: 30, weight: ink.figureWeight, design: .rounded))
+                    .foregroundStyle(ink.value)
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.82)
@@ -648,7 +714,7 @@ struct Viewer: View {
                         ?? L("等待请求", "Waiting for request")
                 )
                 .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(muted)
+                .foregroundStyle(ink.note)
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.84)
@@ -669,21 +735,21 @@ struct Viewer: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(L("缓存命中", "Cache hit"))
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(muted)
+                    .foregroundStyle(ink.label)
                 Spacer(minLength: 2)
                 Text(pct(s?.rate, dec: true))
                     .font(.system(size: 21, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Color.primary.opacity(0.94))
+                    .foregroundStyle(ink.value)
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.82)
-                Track(number: s?.rate, tint: MeterStyle.session, height: 4)
+                Track(number: s?.rate, tint: ink.session, height: 4)
                 Text(
                     s.map { ($0.cached < 0 ? "—" : units($0.cached)) + " / " + units($0.input) }
                         ?? L("等待请求", "Waiting")
                 )
                 .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(muted)
+                .foregroundStyle(ink.note)
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.80)
@@ -714,10 +780,10 @@ struct Viewer: View {
                         HStack(spacing: 6) {
                             Image(systemName: "waveform.path.ecg")
                                 .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(.primary)
+                                .foregroundStyle(ink.value)
                             Text(L("Codex 用量", "Codex Usage"))
                                 .font(.system(size: 13.5, weight: .semibold))
-                                .foregroundStyle(.primary)
+                                .foregroundStyle(ink.value)
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
                         }
@@ -732,10 +798,10 @@ struct Viewer: View {
                     HStack(spacing: 6) {
                         Image(systemName: "waveform.path.ecg")
                             .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(ink.value)
                         Text(L("Codex 用量", "Codex Usage"))
                             .font(.system(size: 13.5, weight: .semibold))
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(ink.value)
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                     }
@@ -780,11 +846,11 @@ struct Viewer: View {
                 HStack {
                     Text(L("账号剩余额度", "Remaining limits"))
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Color.primary.opacity(0.86))
+                        .foregroundStyle(ink.label)
                     Spacer()
                     Text(qStatus.text)
                         .font(.system(size: 11.5, weight: qStatus.color == nil ? .medium : .semibold))
-                        .foregroundStyle(qStatus.color ?? muted)
+                        .foregroundStyle(qStatus.color.map(ink.alert) ?? ink.note)
                 }
                 LimitLine(name: L("5 小时", "5 hr"), q: h)
                 LimitLine(name: L("每周", "Week"), q: w)
@@ -812,12 +878,12 @@ struct Viewer: View {
                             : (r.chat?.model.uppercased() ?? L("等待数据", "Waiting for data")))
                 )
                 .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(Color.primary.opacity(0.76))
+                .foregroundStyle(ink.label)
                 .lineLimit(1)
                 Spacer()
                 Text(L("更新于 ", "Updated ") + updatedClockText(latestUpdateDate))
                     .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(muted)
+                    .foregroundStyle(ink.note)
                     .monospacedDigit()
             }
             .padding(.horizontal, 6)
@@ -878,7 +944,7 @@ private struct SoftGlassZoneModifier<S: InsettableShape>: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .background(scheme == .dark ? Color.black.opacity(0.18) : Color.white.opacity(0.52), in: shape)
+            .background(scheme == .dark ? Color.black.opacity(0.18) : Color.white.opacity(0.68), in: shape)
             .overlay(shape.strokeBorder(Color.primary.opacity(contrast == .increased ? 0.28 : 0.06),
                                         lineWidth: 0.65).allowsHitTesting(false))
     }
