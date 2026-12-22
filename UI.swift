@@ -66,13 +66,13 @@ struct PanelInk: DynamicProperty {
     var label: Color { tone(Color(red: 0.27, green: 0.33, blue: 0.41), dark: 0.88) }
     var note: Color { tone(Color(red: 0.32, green: 0.38, blue: 0.46), dark: 0.68) }
     var input: Color {
-        scheme == .dark ? Color(red: 0.26, green: 0.85, blue: 1) : Color(red: 0.04, green: 0.67, blue: 0.92)
+        scheme == .dark ? Color(red: 0.36, green: 0.73, blue: 0.89) : Color(red: 0.17, green: 0.62, blue: 0.84)
     }
     var peak: Color {
-        scheme == .dark ? Color(red: 0.53, green: 0.48, blue: 1) : Color(red: 0.32, green: 0.32, blue: 0.95)
+        scheme == .dark ? Color(red: 0.54, green: 0.52, blue: 0.89) : Color(red: 0.37, green: 0.38, blue: 0.86)
     }
     var output: Color {
-        scheme == .dark ? Color(red: 1, green: 0.55, blue: 0.87) : Color(red: 0.82, green: 0.23, blue: 0.69)
+        scheme == .dark ? Color(red: 0.88, green: 0.54, blue: 0.79) : Color(red: 0.76, green: 0.32, blue: 0.65)
     }
     // A continuous spectrum across the two groups. Small text uses the
     // higher-contrast stops, while thin meters keep their full brightness.
@@ -82,14 +82,14 @@ struct PanelInk: DynamicProperty {
         switch style {
         case .session:
             if text {
-                return dark ? [.init(red: 0.53, green: 0.94, blue: 1), .init(red: 0.62, green: 0.72, blue: 1)]
-                    : [.init(red: 0.0, green: 0.38, blue: 0.66), .init(red: 0.26, green: 0.28, blue: 0.81)]
+                return dark ? [.init(red: 0.57, green: 0.82, blue: 0.91), .init(red: 0.62, green: 0.70, blue: 0.92)]
+                    : [.init(red: 0.12, green: 0.37, blue: 0.59), .init(red: 0.29, green: 0.33, blue: 0.69)]
             }
             return [input, peak]
         case .capacity:
             if text {
-                return dark ? [.init(red: 0.75, green: 0.72, blue: 1), .init(red: 1, green: 0.71, blue: 0.94)]
-                    : [.init(red: 0.33, green: 0.23, blue: 0.76), .init(red: 0.65, green: 0.16, blue: 0.56)]
+                return dark ? [.init(red: 0.70, green: 0.68, blue: 0.91), .init(red: 0.89, green: 0.68, blue: 0.85)]
+                    : [.init(red: 0.36, green: 0.28, blue: 0.65), .init(red: 0.59, green: 0.24, blue: 0.5)]
             }
             return [peak, output]
         case .warning:
@@ -197,7 +197,7 @@ private struct GlassIconFeedback: ButtonStyle {
         let emphasis = scheme == .dark ? 0.13 : 0.085
         return configuration.label
             .foregroundStyle(ink.gradient(.session, text: true))
-            .brightness(hovered && scheme == .dark ? 0.13 : 0)
+            .brightness(hovered && scheme == .dark ? 0.07 : 0)
             .background(Circle().fill(ink.highlight).opacity(pressed ? emphasis * 2 : hovered ? emphasis : 0))
             .scaleEffect(pressed && !Motion.reduced ? 0.96 : 1)
             .animation(Motion.reduced ? nil : .easeOut(duration: 0.11), value: hovered)
@@ -954,7 +954,7 @@ private struct SoftGlassZoneModifier<S: InsettableShape>: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .background(scheme == .dark ? Color.black.opacity(0.25) : Color.white.opacity(0.68), in: shape)
+            .background(scheme == .dark ? Color.black.opacity(0.25) : Color.white.opacity(0.54), in: shape)
             .overlay(shape.strokeBorder(Color.primary.opacity(contrast == .increased ? 0.28 : 0.06),
                                         lineWidth: 0.65).allowsHitTesting(false))
     }
