@@ -25,7 +25,7 @@ final class StatusPanel {
     private let surface = NSView()
     private var originX: CGFloat = 0
     private static let transitionKey = "viewer.menu"
-    private static let seed: CGFloat = 0.065
+    static let seed: CGFloat = 0.075
     var hasSelection: Bool { selection.superview != nil }
     private var local: Any?
     private var global: Any?
@@ -38,6 +38,7 @@ final class StatusPanel {
         owner = app
         viewModel.compact = false
         viewModel.isStatusPanel = true
+        viewModel.menuContentVisible = false
         viewModel.layout = app.model.layout
         viewModel.selectLayout = app.model.selectLayout
         viewModel.toggle = { [weak self] in self?.close() }
@@ -131,7 +132,7 @@ final class StatusPanel {
         opened = true
         selection.frame = b.bounds
         selection.autoresizingMask = [.width, .height]
-        b.addSubview(selection)
+        if selection.superview !== b { b.addSubview(selection) }
         b.setAccessibilityExpanded(true)
         sync()
         var anchor = w.convertToScreen(b.convert(b.bounds, to: nil))
@@ -165,7 +166,6 @@ final class StatusPanel {
     func close(animated: Bool = true) {
         guard opened else { return }
         opened = false
-        selection.removeFromSuperview()
         owner?.bar.button?.setAccessibilityExpanded(false)
         epoch &+= 1
         if let global {
@@ -185,6 +185,31 @@ final class StatusPanel {
         return t
     }
 
+    // The panel keeps its proportions until the last part of the journey.
+    // Round and shorten just the glass near the item, without stretching text.
+    static func outline(in bounds: CGRect, scale: CGFloat) -> CGPath {
+        let t = min(1, max(0, (scale - seed) / (0.43 - seed)))
+        let fold = 1 - t * t * (3 - 2 * t)
+        let height = bounds.height * (1 - 0.66 * fold)
+        let rect = CGRect(x: bounds.minX, y: bounds.maxY - height, width: bounds.width, height: height)
+        let radius = 16 + (min(height, bounds.width) * 0.49 - 16) * fold
+        return CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+    }
+
+    private func animateOutline(on layer: CALayer, from: CGFloat, to: CGFloat, along scale: CABasicAnimation) {
+        let mask = CAShapeLayer()
+        mask.frame = layer.bounds
+        let shape = CAKeyframeAnimation(keyPath: "path")
+        shape.values = (0...24).map { i in
+            Self.outline(in: mask.bounds, scale: from + (to - from) * CGFloat(i) / 24)
+        }
+        mask.path = Self.outline(in: mask.bounds, scale: to)
+        shape.duration = scale.duration
+        shape.timingFunction = scale.timingFunction
+        layer.mask = mask
+        mask.add(shape, forKey: Self.transitionKey)
+    }
+
     private func transition(opening: Bool, fresh: Bool = false, animated: Bool = true) {
         let ticket = epoch
         let layer = surface.layer
@@ -192,19 +217,29 @@ final class StatusPanel {
         let fromScale = fresh ? Self.seed : live?.transform.m11 ?? (opening ? Self.seed : 1)
         let toScale: CGFloat = opening ? 1 : Self.seed
         let distance = abs(toScale - fromScale) / (1 - Self.seed)
-        let duration = (opening ? 0.34 : 0.22) * sqrt(distance)
+        let duration = (opening ? 0.34 : 0.275) * sqrt(distance)
         let moving = animated && !Motion.reduced && distance > 0.002 && layer != nil
         let finish = { [weak self] in
-            guard let self, self.epoch == ticket, !self.opened else { return }
+            guard let self, self.epoch == ticket else { return }
             self.epoch &+= 1
+            self.surface.layer?.mask = nil
+            guard !opening else { return }
+            self.selection.removeFromSuperview()
             self.window.alphaValue = 0
             self.window.orderOut(nil)
             self.surface.layer?.removeAnimation(forKey: Self.transitionKey)
             self.window.ignoresMouseEvents = false
         }
 
+        // Fade the readings before they turn into a tiny, illegible copy.
+        let reveal = Animation.timingCurve(0.30, 0, 0.30, 1, duration: duration * 0.43)
+        let hide = Animation.timingCurve(0.52, 0, 0.76, 1, duration: duration * 0.54)
+        withAnimation(moving ? (opening ? reveal : hide) : nil) {
+            viewModel.menuContentVisible = opening
+        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        layer?.mask = nil
         layer?.removeAnimation(forKey: Self.transitionKey)
         if fresh { window.alphaValue = 0 }
         if moving, let layer {
@@ -215,10 +250,11 @@ final class StatusPanel {
             scale.duration = duration
             scale.timingFunction = opening
                 ? CAMediaTimingFunction(controlPoints: 0.19, 0.51, 0.23, 1)
-                : CAMediaTimingFunction(controlPoints: 0.29, 0.04, 0.43, 0.94)
+                : CAMediaTimingFunction(controlPoints: 0.26, 0.10, 0.32, 1)
             // Hold the final scale until AppKit has ordered the window out.
             scale.fillMode = .forwards
             scale.isRemovedOnCompletion = opening
+            animateOutline(on: layer, from: fromScale, to: toScale, along: scale)
             layer.add(scale, forKey: Self.transitionKey)
         }
         if fresh {
@@ -232,10 +268,11 @@ final class StatusPanel {
             context.duration = moving ? duration : 0
             context.timingFunction = opening
                 ? CAMediaTimingFunction(controlPoints: 0.05, 1, 0.22, 1)
-                : CAMediaTimingFunction(controlPoints: 0.56, 0, 0.78, 0.62)
+                : CAMediaTimingFunction(controlPoints: 0.52, 0, 0.72, 0.94)
             window.animator().alphaValue = opening ? 1 : 0
+            selection.animator().alphaValue = opening ? 1 : 0
         } completionHandler: {
-            if !opening { finish() }
+            finish()
         }
         // A nested AppKit animation group can delay its completion callback even
         // after alpha reaches zero. Bound the lifetime of the transparent panel.

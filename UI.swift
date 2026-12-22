@@ -559,6 +559,7 @@ final class Model: ObservableObject {
     @Published var report = Report()
     @Published var compact = true
     var isStatusPanel = false
+    @Published var menuContentVisible = true
     @Published var detached = false
     @Published var pointerInside = false
     var showsReturn: Bool { detached && pointerInside && !isStatusPanel }
@@ -862,6 +863,7 @@ struct Viewer: View {
         .padding(.vertical, 12)
         .padding(.horizontal, 14)
         .frame(width: 350)
+        .opacity(model.menuContentVisible ? 1 : 0)
         .background {
             RoundedRectangle(cornerRadius: 28, style: .continuous)
                 .fill(model.layout == .instrument

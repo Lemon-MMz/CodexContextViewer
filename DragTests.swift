@@ -343,13 +343,25 @@ extension App {
         func delay() async { try? await Task.sleep(nanoseconds: 390_000_000) }
         let bounds = CGRect(x: 1512, y: 50, width: 1440, height: 850)
         let size = CGSize(width: 350, height: 539)
+        let local = CGRect(origin: .zero, size: size)
+        var previousHeight: CGFloat = 0
+        for i in 0...100 {
+            let scale = StatusPanel.seed + (1 - StatusPanel.seed) * CGFloat(i) / 100
+            let rect = StatusPanel.outline(in: local, scale: scale).boundingBoxOfPath
+            precondition(abs(rect.maxY - local.maxY) < 0.001 && rect.width == local.width)
+            precondition(rect.height >= previousHeight && rect.height <= size.height)
+            if i == 0 { precondition(rect.height < rect.width / 1.5) }
+            previousHeight = rect.height
+        }
+        precondition(previousHeight == local.height)
+        print("PASS glass outline remains anchored and opens monotonically")
         for x in [1513.0, 2150, 2940] {
             let anchor = CGRect(x: x, y: 900, width: 20, height: 30)
             let rect = StatusPanel.placement(anchor: anchor, screen: bounds, size: size)
             precondition(bounds.contains(rect) && rect.maxY == 895)
             if x == 2150 { precondition(rect.midX == anchor.midX) }
             let pivot = CGPoint(x: min(rect.width, max(0, x - rect.minX)), y: rect.height)
-            for scale in [0.065, 0.4, 1.0] {
+            for scale in [StatusPanel.seed, 0.4, 1.0] {
                 let t = StatusPanel.transform(scale: scale, pivot: pivot)
                 let fixed = pivot.applying(CATransform3DGetAffineTransform(t))
                 precondition(hypot(fixed.x - pivot.x, fixed.y - pivot.y) < 0.01, "menu anchor drift")
@@ -383,7 +395,7 @@ extension App {
         print("First status action ms", 1000 * (CACurrentMediaTime() - start), popup.frame)
         await delay()
         precondition(statusPanel.opened && popup.isVisible && popup.frame.width >= 343)
-        precondition(popup.hasShadow && statusPanel.hasSelection)
+        precondition(popup.hasShadow && statusPanel.hasSelection && statusPanel.viewModel.menuContentVisible)
         statusPanel.viewModel.selectChart(.fresh)
         statusPanel.sync()
         precondition(statusPanel.viewModel.chart == .fresh)
@@ -421,7 +433,7 @@ extension App {
         status()
         await delay()
         precondition(!statusPanel.opened && !popup.isVisible && popup.alphaValue == 0, "status icon")
-        precondition(!statusPanel.hasSelection && !popup.ignoresMouseEvents)
+        precondition(!statusPanel.hasSelection && !popup.ignoresMouseEvents && !statusPanel.viewModel.menuContentVisible)
         // Two clicks in the same run-loop cycle must not leave a visible shadow or a stale completion.
         status()
         status()
@@ -446,7 +458,7 @@ extension App {
         status()
         await delay()
         precondition(statusPanel.opened && popup.isVisible && popup.alphaValue == 1)
-        precondition(statusPanel.hasSelection && !popup.ignoresMouseEvents)
+        precondition(statusPanel.hasSelection && !popup.ignoresMouseEvents && statusPanel.viewModel.menuContentVisible)
         status()
         await delay()
         precondition(!popup.isVisible && popup.alphaValue == 0)
