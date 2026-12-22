@@ -108,7 +108,8 @@ final class App: NSObject, NSApplicationDelegate {
     let panel = FloatPanel(
         contentRect: NSRect(x: 0, y: 0, width: 380, height: 38),
         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-    lazy var host = NSHostingView(rootView: Viewer(model: model, hasGlassBacking: false))
+    // Window tests drive hover explicitly, independent of the desktop pointer.
+    lazy var host = NSHostingView(rootView: Viewer(model: model, tracksPointer: !testing))
     lazy var surface = PanelSurface(host)
     var revealID = 0
     var pin = prefs.string(forKey: "pin") ?? ""
@@ -526,7 +527,7 @@ if CommandLine.arguments.contains("--test") {
             if name.hasSuffix("-100") {
                 let viewer = Viewer(model: model)
                 let sizes = [9.0, 62.0, 99.9, 100.0].map { value in
-                    NSHostingView(rootView: viewer.item(L("缓存", "Hit"), value, focalAccent(for: .light))).fittingSize
+                    NSHostingView(rootView: viewer.item(L("缓存", "Hit"), value, MeterStyle.session)).fittingSize
                 }
                 precondition(
                     sizes.allSatisfy { $0 == sizes[0] }, "Percentage label wrapped or resized in " + name)

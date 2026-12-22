@@ -150,6 +150,9 @@ final class StatusPanel {
             window.invalidateShadow()
         }
         CATransaction.commit()
+        // Synthetic tests exercise outside dismissal with a local window.
+        // Real desktop clicks must not race their scripted open/close sequence.
+        guard !app.testing else { return }
         global = NSEvent.addGlobalMonitorForEvents(matching: [
             .leftMouseDown, .rightMouseDown, .otherMouseDown,
         ]) { [weak self] event in
