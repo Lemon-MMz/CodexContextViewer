@@ -68,11 +68,14 @@ struct PanelInk: DynamicProperty {
     var input: Color {
         scheme == .dark ? Color(red: 0.36, green: 0.73, blue: 0.89) : Color(red: 0.04, green: 0.67, blue: 0.92)
     }
+    private static let violet = Color(red: 0.54, green: 0.52, blue: 0.89)
+    private static let pink = Color(red: 0.88, green: 0.54, blue: 0.79)
+
     var peak: Color {
-        scheme == .dark ? Color(red: 0.54, green: 0.52, blue: 0.89) : Color(red: 0.32, green: 0.32, blue: 0.95)
+        scheme == .dark ? Self.violet : Color(red: 0.32, green: 0.32, blue: 0.95)
     }
     var output: Color {
-        scheme == .dark ? Color(red: 0.88, green: 0.54, blue: 0.79) : Color(red: 0.82, green: 0.23, blue: 0.69)
+        scheme == .dark ? Self.pink : Color(red: 0.82, green: 0.23, blue: 0.69)
     }
     // A continuous spectrum across the two groups. Small text uses the
     // higher-contrast stops, while thin meters keep their full brightness.
@@ -89,11 +92,10 @@ struct PanelInk: DynamicProperty {
         case .capacity:
             if text {
                 return dark ? [.init(red: 0.70, green: 0.68, blue: 0.91), .init(red: 0.89, green: 0.68, blue: 0.85)]
-                    : [.init(red: 0.50, green: 0.30, blue: 0.49), .init(red: 0.61, green: 0.24, blue: 0.40)]
+                    : [.init(red: 0.228, green: 0.187, blue: 0.663), .init(red: 0.633, green: 0.217, blue: 0.553)]
             }
-            // The daylight rose is independent of the chart's output color.
-            return dark ? [peak, output]
-                : [.init(red: 0.64, green: 0.42, blue: 0.65), .init(red: 0.82, green: 0.39, blue: 0.56)]
+            // Share the night gradient across appearances, independently of the chart.
+            return [Self.violet, Self.pink]
         case .warning:
             if text {
                 return dark ? [.init(red: 1, green: 0.78, blue: 0.55), .init(red: 1, green: 0.61, blue: 0.42)]
