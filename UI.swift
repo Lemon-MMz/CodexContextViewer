@@ -66,13 +66,13 @@ struct PanelInk: DynamicProperty {
     var label: Color { tone(Color(red: 0.27, green: 0.33, blue: 0.41), dark: 0.88) }
     var note: Color { tone(Color(red: 0.32, green: 0.38, blue: 0.46), dark: 0.68) }
     var input: Color {
-        scheme == .dark ? Color(red: 0.36, green: 0.73, blue: 0.89) : Color(red: 0.04, green: 0.67, blue: 0.92)
+        scheme == .dark ? Color(red: 0.36, green: 0.73, blue: 0.89) : Color(red: 0.10160, green: 0.64340, blue: 0.85840)
     }
     var peak: Color {
-        scheme == .dark ? Color(red: 0.54, green: 0.52, blue: 0.89) : Color(red: 0.32, green: 0.32, blue: 0.95)
+        scheme == .dark ? Color(red: 0.54, green: 0.52, blue: 0.89) : Color(red: 0.36410, green: 0.36410, blue: 0.90590)
     }
     var output: Color {
-        scheme == .dark ? Color(red: 0.88, green: 0.54, blue: 0.79) : Color(red: 0.82, green: 0.23, blue: 0.69)
+        scheme == .dark ? Color(red: 0.88, green: 0.54, blue: 0.79) : Color(red: 0.77870, green: 0.27130, blue: 0.66690)
     }
     // A continuous spectrum across the two groups. Small text uses the
     // higher-contrast stops, while thin meters keep their full brightness.
@@ -83,13 +83,13 @@ struct PanelInk: DynamicProperty {
         case .session:
             if text {
                 return dark ? [.init(red: 0.57, green: 0.82, blue: 0.91), .init(red: 0.62, green: 0.70, blue: 0.92)]
-                    : [.init(red: 0.0, green: 0.38, blue: 0.66), .init(red: 0.26, green: 0.28, blue: 0.81)]
+                    : [.init(red: 0.04620, green: 0.37300, blue: 0.61380), .init(red: 0.29850, green: 0.31570, blue: 0.77150)]
             }
             return [input, peak]
         case .capacity:
             if text {
                 return dark ? [.init(red: 0.70, green: 0.68, blue: 0.91), .init(red: 0.89, green: 0.68, blue: 0.85)]
-                    : [.init(red: 0.3597, green: 0.2777, blue: 0.7123), .init(red: 0.65, green: 0.16, blue: 0.56)]
+                    : [.init(red: 0.3597, green: 0.2777, blue: 0.7123), .init(red: 0.61570, green: 0.19430, blue: 0.53830)]
             }
             // Keep the light quota violet independent of the chart and session blues.
             let violet = dark ? peak : Color(red: 0.3767, green: 0.3767, blue: 0.8933)
