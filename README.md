@@ -73,7 +73,7 @@ Working in long Codex sessions means constantly guessing when context compaction
 
 The universal ZIP includes Apple silicon and Intel builds for macOS 14+. Unzip and drag the app to Applications. The app has an ad-hoc signature and no Apple notarization. macOS may block it. You can also build from source below.
 
-Blue shows session usage and bright orange shows remaining limits. The menu bar panel and floating window can stay open together and remember separate chart choices.
+The menu bar panel and floating window can stay open together and remember separate chart choices. Both layouts below are available in the 1.8.0 source build. The v1.7.2 download above keeps the earlier layout.
 
 ### Source build requirements
 - **macOS 14.0 (Sonoma)** or later (tested on Apple Silicon)
@@ -99,6 +99,7 @@ open "build/Codex Context Viewer.app"
 
 | Action | Behavior |
 | :--- | :--- |
+| **… → Panel layout** | Choose Overview or Context dial. You can also right-click the strip or menu bar icon. Both panels share the layout and remember it across launches. |
 | **Click the 4-dot grip** | Collapse between the full strip / panel and the compact 2-metric half-strip (hold & drag to move) |
 | **Right-click strip / menu bar icon** | Choose which pair the compact strip keeps (**Context & Cache** or **5 hr & Week**), pin always-on-top, pick menu bar metric, switch appearance, or enable launch at login |
 | **Click a strip metric** | Open the detail view. Click the up chevron or outside the panel to return to the previous strip width. |
@@ -107,7 +108,7 @@ open "build/Codex Context Viewer.app"
 | **Drag anywhere (≥ 4 pt)** | Reposition freely. Drop overlapping the host window to follow relatively; drop outside to pin to screen coordinates; release within 28 pt of the top-right anchor to **magnetically snap back** |
 | **Return to top-right anchor** | Click the dynamic **`↗`** button that appears whenever the strip or panel is detached, drag near the top-right corner to magnet-snap, or **double-click** the expanded panel's title bar / non-button body |
 | **Click the session title** | Lock onto a specific session or switch back to automatic window following |
-| **Switch `Fresh` / `Total` / `7 days`** | Toggle chart modes (persisted across restarts); hover bars or quota bars for exact numbers and reset timestamps |
+| **Switch `Fresh` / `Total` / `7 days`** | Toggle chart modes (persisted across restarts); hover over the chart or quota bars for exact numbers and reset timestamps |
 
 ---
 
@@ -129,7 +130,7 @@ You can review the data handling in the Swift source.
 <br/>
 
 - **Context occupancy**: Estimated from the latest request as `total_tokens / model_context_window`. Warning highlights trigger at `80%` and `90%` (actual compaction timing is determined by the client). Context delta shows the difference between consecutive requests.
-- **Request chart**: Displays up to the latest 24 requests (oldest on the left, newest on the right), scaled linearly to the chart maximum. Blue represents input tokens and green represents output tokens.
+- **Request chart** shows up to 24 requests, newest on the right. Overview stacks input and output in blue and green. Context dial plots their sum and shows estimated available tokens beside the dial. Hover over the chart to see a single request or day in place of the range total.
   - **Fresh**: Uncached input tokens + output tokens (shows `—` if valid cache metrics are unavailable).
   - **Total**: All input tokens (including cached) + output tokens.
 - **Cache hit rate**: `cached_input_tokens / input_tokens` per request (a single assistant reply may span multiple underlying requests).

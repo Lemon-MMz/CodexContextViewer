@@ -33,6 +33,8 @@ final class StatusPanel {
         owner = app
         viewModel.compact = false
         viewModel.isStatusPanel = true
+        viewModel.layout = app.model.layout
+        viewModel.selectLayout = app.model.selectLayout
         viewModel.toggle = { [weak self] in self?.close() }
         viewModel.hide = viewModel.toggle
         viewModel.options = { [weak app] in app?.menu(false) }

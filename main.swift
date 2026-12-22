@@ -149,6 +149,8 @@ final class App: NSObject, NSApplicationDelegate {
             model.shortGroup = ShortGroup(rawValue: prefs.string(forKey: "shortGroup") ?? "") ?? .session
             model.chart = UsageMode(rawValue: prefs.string(forKey: "usageChart") ?? "") ?? .fresh
         }
+        model.layout = .saved(in: prefs)
+        model.selectLayout = { [weak self] in self?.chooseLayout($0) }
         model.changeLength = { [weak self] in self?.switchLength() }
         model.selectGroup = { [weak self] in self?.chooseGroup($0) }
         model.selectChart = { [weak self] mode in
@@ -271,7 +273,7 @@ final class App: NSObject, NSApplicationDelegate {
         // Session picker capsule row.
         if fromTop > 42 && fromTop <= 84 { return false }
         // Chart mode tabs row (Fresh / Total / 7 days).
-        if fromTop >= 332 && fromTop <= 376 { return false }
+        if (PanelLayout.chartTop...(PanelLayout.chartTop + 42)).contains(fromTop) { return false }
         // All other module areas (KPI squircles, quotas, chart bars, footer) have no click action.
         return true
     }
@@ -393,6 +395,16 @@ final class App: NSObject, NSApplicationDelegate {
             statusPanel.toggle()
         }
     }
+    func chooseLayout(_ layout: PanelLayout) {
+        guard model.layout != layout else { return }
+        // Both designs have identical outer geometry. Never move or reopen a window here.
+        withAnimation(Motion.reduced ? nil : .easeInOut(duration: 0.18)) {
+            model.layout = layout
+            statusPanel.viewModel.layout = layout
+        }
+        if !testing { prefs.set(layout.rawValue, forKey: "panelLayout") }
+    }
+
     func menu(_ sessions: Bool, fromBar: Bool = false) {
         panel.cancelPendingClick()
         statusPanel.menuTracking = true
@@ -416,6 +428,14 @@ final class App: NSObject, NSApplicationDelegate {
         } else {
             add(hidden ? L("显示悬浮窗", "Show overlay") : L("隐藏悬浮窗", "Hide overlay"), "hide")
             add(model.compact ? L("展开面板", "Expand panel") : L("收起为状态条", "Collapse to strip"), "toggle")
+            let layouts = NSMenu()
+            m.addItem(withTitle: PanelLayout.menuTitle, action: nil, keyEquivalent: "").submenu = layouts
+            for layout in PanelLayout.allCases {
+                let item = layouts.addItem(withTitle: layout.title, action: #selector(act(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = layout
+                item.state = model.layout == layout ? .on : .off
+            }
             add(model.lengthAction, "length")
             let halves = NSMenu()
             let root = m.addItem(withTitle: L("短条保留", "Short strip shows"), action: nil, keyEquivalent: "")
@@ -455,6 +475,7 @@ final class App: NSObject, NSApplicationDelegate {
         }
     }
     @objc func act(_ item: NSMenuItem) {
+        if let layout = item.representedObject as? PanelLayout { chooseLayout(layout); return }
         guard let id = item.representedObject as? String else { return }
         switch id {
         case "hide": if hidden { showCard() } else { setHide(true) }
@@ -515,30 +536,34 @@ if CommandLine.arguments.contains("--test") {
             pct(data.current?.occupancy, dec: true), pct(data.current?.rate, dec: true),
             pct(data.limits[300]?.remaining), pct(data.limits[10080]?.remaining))
         let full = fullPercentageFixture()
-        for name in [
-            "panel", "total", "days", "strip", "short-session", "short-quotas",
-            "strip-100", "short-session-100", "short-quotas-100",
-        ] {
-            model.report = name.hasSuffix("-100") ? full : data
-            model.compact = name.contains("short") || name.hasPrefix("strip")
-            model.shortened = name.contains("short")
-            model.shortGroup = name.hasPrefix("short-quotas") ? .quotas : .session
-            model.chart = UsageMode(rawValue: name) ?? .fresh
-            if name.hasSuffix("-100") {
-                let viewer = Viewer(model: model)
-                let sizes = [9.0, 62.0, 99.9, 100.0].map { value in
-                    NSHostingView(rootView: viewer.item(L("缓存", "Hit"), value, MeterStyle.session)).fittingSize
+        for layout in PanelLayout.allCases {
+            model.layout = layout
+            let prefix = layout == .instrument ? "dial-" : ""
+            for name in [
+                "panel", "total", "days", "panel-100", "empty", "strip", "short-session", "short-quotas",
+                "strip-100", "short-session-100", "short-quotas-100",
+            ] {
+                model.report = name.hasSuffix("-100") ? full : (name == "empty" ? Report() : data)
+                model.compact = name.contains("short") || name.hasPrefix("strip")
+                model.shortened = name.contains("short")
+                model.shortGroup = name.hasPrefix("short-quotas") ? .quotas : .session
+                model.chart = UsageMode(rawValue: name) ?? .fresh
+                if name.hasSuffix("-100") {
+                    let viewer = Viewer(model: model)
+                    let sizes = [9.0, 62.0, 99.9, 100.0].map { value in
+                        NSHostingView(rootView: viewer.item(L("缓存", "Hit"), value, MeterStyle.session)).fittingSize
+                    }
+                    precondition(
+                        sizes.allSatisfy { $0 == sizes[0] }, "Percentage label wrapped or resized in " + name)
                 }
-                precondition(
-                    sizes.allSatisfy { $0 == sizes[0] }, "Percentage label wrapped or resized in " + name)
-            }
-            for dark in [true, false] {
-                let renderer = ImageRenderer(
-                    content: Viewer(model: model, offscreenPreview: true).environment(\.colorScheme, dark ? .dark : .light))
-                renderer.scale = 2
-                let rep = NSBitmapImageRep(cgImage: renderer.cgImage!)
-                let file = "build/\(name)-\(dark ? "dark":"light").png"
-                try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: file))
+                for dark in [true, false] {
+                    let renderer = ImageRenderer(
+                        content: Viewer(model: model, offscreenPreview: true).environment(\.colorScheme, dark ? .dark : .light))
+                    renderer.scale = 2
+                    let rep = NSBitmapImageRep(cgImage: renderer.cgImage!)
+                    let file = "build/\(prefix)\(name)-\(dark ? "dark":"light").png"
+                    try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: file))
+                }
             }
         }
     }

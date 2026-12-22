@@ -91,13 +91,25 @@ extension App {
         testClick(CGPoint(x: 105 + glassPad, y: 19 + glassPad))
         await settle()
         precondition(!model.compact && panel.frame.height > 400)
-        for (x, mode) in [
-            (useChinese ? 93.0 : 98.0, UsageMode.total), (useChinese ? 136.0 : 150.0, .days), (48.0, .fresh),
-        ] {
-            testClick(CGPoint(x: x + glassPad, y: panel.frame.height - 350 - glassPad))
+        let detailFrame = panel.frame
+        let beforeSwitch = model.layout
+        precondition(InstrumentMetrics.remaining(nil) == nil)
+        precondition(InstrumentMetrics.remaining(fullPercentageFixture().current) == 0)
+        precondition(InstrumentMetrics.remaining(demo.current) == 134150)
+        for layout in PanelLayout.allCases {
+            model.selectLayout(layout)
             await settle()
-            precondition(model.chart == mode, "Incorrect chart tab")
+            precondition(model.layout == layout && panel.frame == detailFrame)
+            for (x, mode) in [
+                (useChinese ? 93.0 : 98.0, UsageMode.total), (useChinese ? 136.0 : 150.0, .days), (48.0, .fresh),
+            ] {
+                testClick(CGPoint(x: x + glassPad, y: panel.frame.height - PanelLayout.chartTop - 25 - glassPad))
+                await settle()
+                precondition(model.chart == mode, "Incorrect chart tab")
+            }
         }
+        model.selectLayout(beforeSwitch)
+        await settle()
         testClick(CGPoint(x: 291 + glassPad, y: panel.frame.height - 25 - glassPad))
         await settle()
         verifyShort(.quotas)
@@ -370,6 +382,22 @@ extension App {
         statusPanel.sync()
         precondition(statusPanel.viewModel.chart == .fresh)
         verifyOverlay()
+        let originalLayout = model.layout
+        let popupFrame = popup.frame
+        let fit = statusPanel.content.fittingSize
+        let menu = NSMenuItem()
+        menu.representedObject = originalLayout == .overview ? PanelLayout.instrument : PanelLayout.overview
+        act(menu)
+        await delay()
+        precondition(model.layout != originalLayout && statusPanel.viewModel.layout == model.layout)
+        precondition(statusPanel.opened && popup.frame == popupFrame && statusPanel.content.fittingSize == fit)
+        verifyOverlay()
+        statusPanel.viewModel.selectLayout(originalLayout)
+        await delay()
+        precondition(model.layout == originalLayout && statusPanel.viewModel.layout == originalLayout)
+        precondition(statusPanel.viewModel.chart == .fresh && popup.frame == popupFrame)
+        verifyOverlay()
+        print("PASS live layout switching in both directions with independent charts and fixed frames")
         func send(_ w: NSWindow, _ point: CGPoint) {
             for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 NSApp.postEvent(
