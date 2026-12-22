@@ -34,28 +34,20 @@ func updatedClockText(_ d: Date?) -> String {
 
 // Keep the alert thresholds independent of the display palette.
 enum MeterStyle {
-    // A little foreground contrast helps thin arcs on translucent surfaces.
-    static var accent: Color {
-        if #available(macOS 15, *) { return Color.accentColor.mix(with: .primary, by: 0.30) }
-        return .accentColor
+    case session, capacity, warning, critical, unavailable
+
+    static func context(_ value: Double?) -> Self {
+        guard let value else { return .unavailable }
+        if value >= 90 { return .critical }
+        if value >= 80 { return .warning }
+        return .session
     }
 
-    static let session = Color.primary.opacity(0.78)
-    static let warning = Color.orange
-    static let critical = Color.red
-
-    static func context(_ value: Double?) -> Color {
-        guard let value else { return .secondary }
-        if value >= 90 { return critical }
-        if value >= 80 { return warning }
-        return session
-    }
-
-    static func quota(_ value: Double?) -> Color {
-        guard let value else { return .secondary }
-        if value <= 10 { return critical }
-        if value <= 20 { return warning }
-        return accent
+    static func quota(_ value: Double?) -> Self {
+        guard let value else { return .unavailable }
+        if value <= 10 { return .critical }
+        if value <= 20 { return .warning }
+        return .capacity
     }
 }
 
@@ -73,7 +65,6 @@ struct PanelInk: DynamicProperty {
     var value: Color { tone(Color(red: 0.21, green: 0.27, blue: 0.36), dark: 1) }
     var label: Color { tone(Color(red: 0.27, green: 0.33, blue: 0.41), dark: 0.88) }
     var note: Color { tone(Color(red: 0.32, green: 0.38, blue: 0.46), dark: 0.68) }
-    var session: Color { tone(Color(red: 0.42, green: 0.55, blue: 0.72), dark: 0.78) }
     var input: Color {
         scheme == .dark ? Color(red: 0.26, green: 0.85, blue: 1) : Color(red: 0.04, green: 0.67, blue: 0.92)
     }
@@ -83,23 +74,48 @@ struct PanelInk: DynamicProperty {
     var output: Color {
         scheme == .dark ? Color(red: 1, green: 0.55, blue: 0.87) : Color(red: 0.82, green: 0.23, blue: 0.69)
     }
-    func quota(_ value: Double?) -> Color {
-        if scheme == .light, contrast != .increased, let value, value > 20 {
-            return Color(red: 0.25, green: 0.47, blue: 0.90)
+    // A continuous spectrum across the two groups. Small text uses the
+    // higher-contrast stops, while thin meters keep their full brightness.
+    func colors(_ style: MeterStyle, text: Bool = false) -> [Color] {
+        if contrast == .increased { return [.primary, .primary] }
+        let dark = scheme == .dark
+        switch style {
+        case .session:
+            if text {
+                return dark ? [.init(red: 0.53, green: 0.94, blue: 1), .init(red: 0.62, green: 0.72, blue: 1)]
+                    : [.init(red: 0.0, green: 0.38, blue: 0.66), .init(red: 0.26, green: 0.28, blue: 0.81)]
+            }
+            return [input, peak]
+        case .capacity:
+            if text {
+                return dark ? [.init(red: 0.75, green: 0.72, blue: 1), .init(red: 1, green: 0.71, blue: 0.94)]
+                    : [.init(red: 0.33, green: 0.23, blue: 0.76), .init(red: 0.65, green: 0.16, blue: 0.56)]
+            }
+            return [peak, output]
+        case .warning:
+            if text {
+                return dark ? [.init(red: 1, green: 0.78, blue: 0.55), .init(red: 1, green: 0.61, blue: 0.42)]
+                    : [.init(red: 0.70, green: 0.28, blue: 0.02), .init(red: 0.64, green: 0.20, blue: 0.04)]
+            }
+            return [.orange, .init(red: 1, green: 0.43, blue: 0.26)]
+        case .critical:
+            if text {
+                return dark ? [.init(red: 1, green: 0.62, blue: 0.57), .init(red: 1, green: 0.48, blue: 0.65)]
+                    : [.init(red: 0.78, green: 0.10, blue: 0.25), .init(red: 0.69, green: 0.08, blue: 0.18)]
+            }
+            return [.init(red: 1, green: 0.46, blue: 0.36), .init(red: 1, green: 0.24, blue: 0.44)]
+        case .unavailable: return [note, note]
         }
-        return MeterStyle.quota(value)
     }
-    func context(_ value: Double?) -> Color {
-        if let value, value < 80 { return session }
-        return MeterStyle.context(value)
+
+    func gradient(_ style: MeterStyle, text: Bool = false) -> LinearGradient {
+        LinearGradient(colors: colors(style, text: text), startPoint: .leading, endPoint: .trailing)
     }
-    func alert(_ color: Color) -> Color {
-        if contrast == .increased { return .primary }
-        if #available(macOS 15, *) {
-            return color.mix(with: .primary, by: scheme == .light ? 0.38 : 0.18)
-        }
-        return scheme == .light ? value : color
+
+    var highlight: LinearGradient {
+        LinearGradient(colors: [input, peak, output], startPoint: .topLeading, endPoint: .bottomTrailing)
     }
+
     var figureWeight: Font.Weight {
         scheme == .light && contrast != .increased ? .semibold : .bold
     }
@@ -107,7 +123,8 @@ struct PanelInk: DynamicProperty {
 
 struct Donut: View {
     let number: Double?
-    let tint: Color
+    private let ink = PanelInk()
+    let tint: MeterStyle
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -118,7 +135,8 @@ struct Donut: View {
                             lineWidth: contrast == .increased ? 4.6 : 3.8)
             Circle().stroke(Color.primary.opacity(0.16), lineWidth: 2.8)
             Circle().trim(from: 0, to: min(1, max(0, (number ?? 0) / 100))).stroke(
-                tint, style: StrokeStyle(lineWidth: 2.8, lineCap: .round)
+                LinearGradient(colors: ink.colors(tint), startPoint: .topLeading, endPoint: .bottomTrailing),
+                style: StrokeStyle(lineWidth: 2.8, lineCap: .round)
             ).rotationEffect(.degrees(-90))
         }.frame(width: 14, height: 14).padding(2)
     }
@@ -126,7 +144,8 @@ struct Donut: View {
 
 struct Track: View {
     let number: Double?
-    let tint: Color
+    private let ink = PanelInk()
+    let tint: MeterStyle
     var height: CGFloat = 6
     @Environment(\.colorScheme) private var scheme
     var body: some View {
@@ -134,7 +153,7 @@ struct Track: View {
             let fraction = max(0, min(1, (number ?? 0) / 100))
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.primary.opacity(scheme == .dark ? 0.13 : 0.08))
-                Capsule().fill(tint)
+                Capsule().fill(ink.gradient(tint))
                     .frame(width: proxy.size.width * fraction)
             }
         }.frame(height: height)
@@ -168,18 +187,18 @@ struct HoverIconButton: View {
 
 // Only change the symbol and its local highlight. The parent owns the glass.
 private struct GlassIconFeedback: ButtonStyle {
+    private let ink = PanelInk()
     @StateObject private var hover = HoverFlag()
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
 
     func makeBody(configuration: Configuration) -> some View {
         let pressed = configuration.isPressed
         let hovered = hover.active
-        let active = pressed || hovered
         let emphasis = scheme == .dark ? 0.13 : 0.085
         return configuration.label
-            .foregroundStyle(Color.primary.opacity(active || contrast == .increased ? 1 : 0.72))
-            .background(Circle().fill(Color.primary.opacity(pressed ? emphasis * 1.7 : hovered ? emphasis : 0)))
+            .foregroundStyle(ink.gradient(.session, text: true))
+            .brightness(hovered && scheme == .dark ? 0.13 : 0)
+            .background(Circle().fill(ink.highlight).opacity(pressed ? emphasis * 2 : hovered ? emphasis : 0))
             .scaleEffect(pressed && !Motion.reduced ? 0.96 : 1)
             .animation(Motion.reduced ? nil : .easeOut(duration: 0.11), value: hovered)
             .onHover { hover.active = $0 }
@@ -201,14 +220,13 @@ struct SessionRowButton: View {
     let pinned: Bool
     let action: () -> Void
     @StateObject private var hover = HoverFlag()
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 7) {
                 Image(systemName: pinned ? "pin.fill" : "bubble.left")
                     .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(ink.note)
+                    .foregroundStyle(ink.gradient(.session, text: true))
                 Text(title)
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(ink.value)
@@ -225,12 +243,8 @@ struct SessionRowButton: View {
             .frame(height: 30)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(
-                        Color.primary.opacity(
-                            scheme == .dark
-                                ? (hover.active ? 0.11 : 0.06)
-                                : (hover.active ? 0.08 : 0.045)
-                        ))
+                    .fill(ink.highlight)
+                    .opacity(hover.active ? 0.18 : 0.085)
             )
             .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
@@ -249,8 +263,7 @@ struct LimitLine: View {
 
     var body: some View {
         let remaining = q?.remaining
-        let barColor = ink.quota(remaining)
-        let isAlert = (remaining ?? 100) <= 20
+        let barColor = MeterStyle.quota(remaining)
         HStack(spacing: 12) {
             Text(name)
                 .font(.system(size: 12.5, weight: .medium))
@@ -264,7 +277,7 @@ struct LimitLine: View {
             }
             Text(q != nil && remaining == nil ? L("待更新", "—") : pct(remaining))
                 .font(.system(size: 15, weight: ink.figureWeight, design: .rounded))
-                .foregroundStyle(isAlert ? ink.alert(barColor) : ink.value)
+                .foregroundStyle(ink.gradient(barColor, text: true))
                 .monospacedDigit()
                 .frame(width: 50, alignment: .trailing)
         }
@@ -427,16 +440,13 @@ struct Trend: View {
                                 .padding(.horizontal, 9).frame(height: 22)
                                 .background {
                                     if isActive {
-                                        Capsule().fill(
-                                            scheme == .dark
-                                                ? Color.white.opacity(0.16)
-                                                : Color.white.opacity(0.86)
-                                        )
-                                        .overlay(
-                                            Capsule().strokeBorder(
-                                                Color.white.opacity(scheme == .dark ? 0.20 : 0.70),
-                                                lineWidth: 0.5)
-                                        )
+                                        Capsule().fill(ink.gradient(.session))
+                                            .opacity(scheme == .dark ? 0.30 : 0.22)
+                                            .overlay(
+                                                Capsule().strokeBorder(
+                                                    Color.white.opacity(scheme == .dark ? 0.20 : 0.70),
+                                                    lineWidth: 0.5)
+                                            )
                                     }
                                 }
                                 .foregroundStyle(isActive ? ink.value : ink.note)
@@ -531,7 +541,7 @@ struct Viewer: View {
     var h: Quota? { r.limits[300] }
     var w: Quota? { r.limits[10080] }
 
-    private var quotaSummary: (text: String, color: Color?) {
+    private var quotaSummary: (text: String, color: MeterStyle?) {
         let hRem = h?.remaining
         let wRem = w?.remaining
         if let wRem, wRem <= 10 { return (L("周额度告急", "Weekly critical"), MeterStyle.critical) }
@@ -542,7 +552,7 @@ struct Viewer: View {
         return (L("等待回传", "Awaiting"), nil)
     }
 
-    private var footerStatusColor: Color {
+    private var footerStatusColor: MeterStyle {
         if r.error != nil { return MeterStyle.critical }
         if (s?.occupancy ?? 0) >= 90 || (h?.remaining ?? 100) <= 10 || (w?.remaining ?? 100) <= 10 {
             return MeterStyle.critical
@@ -550,14 +560,14 @@ struct Viewer: View {
         if s == nil || (s?.occupancy ?? 0) >= 80 || (h?.remaining ?? 100) <= 20 || (w?.remaining ?? 100) <= 20 {
             return MeterStyle.warning
         }
-        return .secondary
+        return .session
     }
 
     private var latestUpdateDate: Date? {
         [s?.at, h?.at, w?.at].compactMap { $0 }.max()
     }
 
-    func item(_ label: String, _ val: Double?, _ tint: Color) -> some View {
+    func item(_ label: String, _ val: Double?, _ tint: MeterStyle) -> some View {
         HStack(spacing: model.shortVisible ? 2 : 4) {
             Donut(number: val, tint: tint)
             Text(label)
@@ -567,7 +577,7 @@ struct Viewer: View {
                 .fixedSize(horizontal: true, vertical: false)
             Text(pct(val))
                 .font(.system(size: 12, weight: ink.figureWeight, design: .rounded))
-                .foregroundStyle(ink.value)
+                .foregroundStyle(ink.gradient(val == nil ? .unavailable : tint, text: true))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
@@ -626,8 +636,8 @@ struct Viewer: View {
             Button(action: model.toggle) {
                 HStack(spacing: short ? 3 : (useChinese ? 6 : 10)) {
                     if first {
-                        item(L("上下文", "Ctx"), s?.occupancy, ink.context(s?.occupancy))
-                        item(L("缓存", "Hit"), s?.rate, ink.session)
+                        item(L("上下文", "Ctx"), s?.occupancy, MeterStyle.context(s?.occupancy))
+                        item(L("缓存", "Hit"), s?.rate, MeterStyle.session)
                     }
                     if !short {
                         Capsule().fill(Color.primary.opacity(0.15)).frame(width: 1, height: 14)
@@ -635,10 +645,10 @@ struct Viewer: View {
                     if last {
                         item(
                             short ? L("5 小时", "5 hr") : "5h", h?.remaining,
-                            ink.quota(h?.remaining))
+                            MeterStyle.quota(h?.remaining))
                         item(
                             short ? L("每周", "7d") : L("周", "7d"), w?.remaining,
-                            ink.quota(w?.remaining))
+                            MeterStyle.quota(w?.remaining))
                     }
                     if !short {
                         Image(systemName: "chevron.down")
@@ -681,7 +691,7 @@ struct Viewer: View {
 
     var metricsZone: some View {
         let occ = s?.occupancy
-        let ctxTint = ink.context(occ)
+        let ctxTint = MeterStyle.context(occ)
         let showCtxBadge = (occ ?? 0) >= 80
         let badgeText = (occ ?? 0) >= 90 ? L("即将满载", "Critical") : L("临近压缩", "High")
 
@@ -696,15 +706,15 @@ struct Viewer: View {
                     if showCtxBadge {
                         Text(badgeText)
                             .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(ink.alert(ctxTint))
+                            .foregroundStyle(ink.gradient(ctxTint, text: true))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1.5)
-                            .background(ctxTint.opacity(0.16), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .background(ink.gradient(ctxTint).opacity(0.16), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                     }
                 }
                 Text(pct(occ, dec: true))
                     .font(.system(size: 30, weight: ink.figureWeight, design: .rounded))
-                    .foregroundStyle(ink.value)
+                    .foregroundStyle(ink.gradient(ctxTint, text: true))
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.82)
@@ -739,11 +749,11 @@ struct Viewer: View {
                 Spacer(minLength: 2)
                 Text(pct(s?.rate, dec: true))
                     .font(.system(size: 21, weight: .semibold, design: .rounded))
-                    .foregroundStyle(ink.value)
+                    .foregroundStyle(ink.gradient(s?.rate == nil ? .unavailable : .session, text: true))
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.82)
-                Track(number: s?.rate, tint: ink.session, height: 4)
+                Track(number: s?.rate, tint: MeterStyle.session, height: 4)
                 Text(
                     s.map { ($0.cached < 0 ? "—" : units($0.cached)) + " / " + units($0.input) }
                         ?? L("等待请求", "Waiting")
@@ -780,7 +790,7 @@ struct Viewer: View {
                         HStack(spacing: 6) {
                             Image(systemName: "waveform.path.ecg")
                                 .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(ink.value)
+                                .foregroundStyle(ink.gradient(.session, text: true))
                             Text(L("Codex 用量", "Codex Usage"))
                                 .font(.system(size: 13.5, weight: .semibold))
                                 .foregroundStyle(ink.value)
@@ -798,7 +808,7 @@ struct Viewer: View {
                     HStack(spacing: 6) {
                         Image(systemName: "waveform.path.ecg")
                             .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(ink.value)
+                            .foregroundStyle(ink.gradient(.session, text: true))
                         Text(L("Codex 用量", "Codex Usage"))
                             .font(.system(size: 13.5, weight: .semibold))
                             .foregroundStyle(ink.value)
@@ -850,7 +860,7 @@ struct Viewer: View {
                     Spacer()
                     Text(qStatus.text)
                         .font(.system(size: 11.5, weight: qStatus.color == nil ? .medium : .semibold))
-                        .foregroundStyle(qStatus.color.map(ink.alert) ?? ink.note)
+                        .foregroundStyle(ink.gradient(qStatus.color ?? .unavailable, text: true))
                 }
                 LimitLine(name: L("5 小时", "5 hr"), q: h)
                 LimitLine(name: L("每周", "Week"), q: w)
@@ -869,7 +879,7 @@ struct Viewer: View {
             // Unified single footer floating cleanly inside the clear outer shell
             HStack(spacing: 6) {
                 Circle()
-                    .fill(footerStatusColor)
+                    .fill(ink.gradient(footerStatusColor))
                     .frame(width: 6, height: 6)
                 Text(
                     r.error
@@ -944,7 +954,7 @@ private struct SoftGlassZoneModifier<S: InsettableShape>: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .background(scheme == .dark ? Color.black.opacity(0.18) : Color.white.opacity(0.68), in: shape)
+            .background(scheme == .dark ? Color.black.opacity(0.25) : Color.white.opacity(0.68), in: shape)
             .overlay(shape.strokeBorder(Color.primary.opacity(contrast == .increased ? 0.28 : 0.06),
                                         lineWidth: 0.65).allowsHitTesting(false))
     }

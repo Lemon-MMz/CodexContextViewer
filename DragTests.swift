@@ -14,10 +14,10 @@ extension App {
                     && rect.height == full.height)
             precondition(abs(rect.maxX - full.maxX) < 2)
         }
-        precondition(MeterStyle.quota(76) == MeterStyle.accent)
+        precondition(MeterStyle.quota(76) == MeterStyle.capacity)
         precondition(MeterStyle.quota(20) == MeterStyle.warning)
         precondition(MeterStyle.quota(10) == MeterStyle.critical)
-        precondition(MeterStyle.quota(nil) == .secondary)
+        precondition(MeterStyle.quota(nil) == .unavailable)
         precondition(MeterStyle.context(79) == MeterStyle.session)
         precondition(MeterStyle.context(80) == MeterStyle.warning)
         precondition(MeterStyle.context(90) == MeterStyle.critical)
