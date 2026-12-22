@@ -89,9 +89,11 @@ struct PanelInk: DynamicProperty {
         case .capacity:
             if text {
                 return dark ? [.init(red: 0.70, green: 0.68, blue: 0.91), .init(red: 0.89, green: 0.68, blue: 0.85)]
-                    : [.init(red: 0.33, green: 0.23, blue: 0.76), .init(red: 0.65, green: 0.16, blue: 0.56)]
+                    : [.init(red: 0.3597, green: 0.2777, blue: 0.7123), .init(red: 0.65, green: 0.16, blue: 0.56)]
             }
-            return [peak, output]
+            // Keep the light quota violet independent of the chart and session blues.
+            let violet = dark ? peak : Color(red: 0.3767, green: 0.3767, blue: 0.8933)
+            return [violet, output]
         case .warning:
             if text {
                 return dark ? [.init(red: 1, green: 0.78, blue: 0.55), .init(red: 1, green: 0.61, blue: 0.42)]
