@@ -9,29 +9,23 @@ enum Motion {
         NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             || CommandLine.arguments.contains("--reduce-motion")
     }
-    static let resize: TimeInterval = 0.21
-    static let open: TimeInterval = 0.26
+    static let resize: TimeInterval = 0.26
+    static let open: TimeInterval = 0.34
+    static let close: TimeInterval = 0.31
+    // Spread travel over the whole gesture, with a soft landing and no bounce.
+    static let unfold = CAMediaTimingFunction(controlPoints: 0.25, 0.12, 0.34, 1)
+    static let fold = CAMediaTimingFunction(controlPoints: 0.30, 0.08, 0.43, 1)
+    static let blend = CAMediaTimingFunction(name: .easeInEaseOut)
     static let reveal: TimeInterval = 0.15
     static let dismiss: TimeInterval = 0.12
     static let chart: TimeInterval = 0.18
     static let ease = CAMediaTimingFunction(controlPoints: 0.2, 0.72, 0.18, 1)
     static func animate(
         _ layer: CALayer, key: String, from: Any, to: Any, duration: TimeInterval,
-        delay: TimeInterval = 0, spring: Bool = false
+        delay: TimeInterval = 0, timing: CAMediaTimingFunction = ease
     ) {
-        let a: CABasicAnimation
-        if spring {
-            let s = CASpringAnimation(keyPath: key)
-            let omega = 9.5 / duration
-            s.mass = 1
-            s.stiffness = omega * omega
-            s.damping = 2 * omega
-            s.initialVelocity = 0
-            a = s
-        } else {
-            a = CABasicAnimation(keyPath: key)
-            a.timingFunction = ease
-        }
+        let a = CABasicAnimation(keyPath: key)
+        a.timingFunction = timing
         a.fromValue = from
         a.toValue = to
         a.duration = duration
@@ -45,9 +39,10 @@ enum Motion {
 
 /// The live SwiftUI view is laid out only once, at its final size. A moving
 /// rounded mask reveals it without stretching type or resizing the window on
-/// every display refresh. Only the outgoing view's own pixels are kept, in RAM.
+/// every display refresh. Only the small strip ever needs a bitmap.
 final class PanelSurface: NSView {
-    let host: NSHostingView<Viewer>
+    private(set) var host: NSHostingView<Viewer>
+    private var retiringCard: NSHostingView<Viewer>?
     private var cover: CALayer?
     private var finalFrame: CGRect?
     private var completion: DispatchWorkItem?
@@ -84,6 +79,10 @@ final class PanelSurface: NSView {
         self.host = host
         super.init(frame: .zero)
         wantsLayer = true
+        installHost()
+    }
+
+    private func installHost() {
         host.wantsLayer = true
         host.autoresizingMask = []
         host.sizingOptions = [.intrinsicContentSize]
@@ -118,6 +117,25 @@ final class PanelSurface: NSView {
         CATransaction.commit()
     }
 
+    // Keep the already composited card alive only for the exit. Rendering
+    // a Retina bitmap of the glass here blocks the click for several frames.
+    func stageCardExit() {
+        guard !Motion.reduced, window?.isVisible == true, host.layer != nil else { return }
+        let next = NSHostingView(rootView: host.rootView)
+        var held = host.rootView
+        held.holdingCard = true
+        held.tracksPointer = false
+        host.rootView = held
+        retiringCard = host
+        host = next
+        installHost()
+    }
+
+    func discardCard() {
+        retiringCard?.removeFromSuperview()
+        retiringCard = nil
+    }
+
     func snapshot() -> CGImage? {
         guard !Motion.reduced, let w = window, w.isVisible, !host.bounds.isEmpty,
             let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)
@@ -135,10 +153,11 @@ final class PanelSurface: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         layer?.mask = nil
-        cover?.removeFromSuperlayer()
+        if retiringCard == nil { cover?.removeFromSuperlayer() }
+        discardCard()
         cover = nil
         host.layer?.removeAnimation(forKey: "viewer.opacity")
-        host.layer?.removeAnimation(forKey: "viewer.transform.translation.y")
+        host.layer?.removeAnimation(forKey: "viewer.transform")
         window?.setFrame(target, display: false)
         host.frame = CGRect(origin: .zero, size: target.size)
         window?.invalidateShadow()
@@ -173,7 +192,7 @@ final class PanelSurface: NSView {
             link.add(to: .main, forMode: .common)
             return
         }
-        guard let image = outgoing, !Motion.reduced, w.isVisible, let base = layer, let content = host.layer
+        guard outgoing != nil || retiringCard != nil, !Motion.reduced, w.isVisible, let base = layer, let content = host.layer
         else {
             if w.frame.size != target.size {
                 w.setFrame(target, display: false)
@@ -189,7 +208,9 @@ final class PanelSurface: NSView {
         let start = old.offsetBy(dx: -union.minX, dy: -union.minY)
         let end = target.offsetBy(dx: -union.minX, dy: -union.minY)
         let tall = abs(start.height - end.height) > 50
-        let duration = tall ? Motion.open : Motion.resize
+        let closing = retiringCard != nil
+        let duration = tall ? (closing ? Motion.close : Motion.open) : Motion.resize
+        let travel = end.height > start.height ? Motion.unfold : Motion.fold
         finalFrame = target
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -202,27 +223,50 @@ final class PanelSurface: NSView {
         mask.cornerCurve = .continuous
         mask.frame = end
         base.mask = mask
-        let before = CALayer()
-        before.frame = start
-        before.contents = image
-        before.contentsScale = w.backingScaleFactor
-        before.opacity = 0
+        let before: CALayer
+        if let card = retiringCard, let cardLayer = card.layer {
+            card.frame = start
+            card.alphaValue = 0
+            before = cardLayer
+        } else {
+            before = CALayer()
+            before.frame = start
+            before.contents = outgoing
+            before.contentsScale = w.backingScaleFactor
+            before.opacity = 0
+            base.addSublayer(before)
+        }
         before.zPosition = 1
-        base.addSublayer(before)
         cover = before
         Motion.animate(
             mask, key: "bounds", from: CGRect(origin: .zero, size: start.size),
-            to: mask.bounds, duration: duration, spring: true)
+            to: mask.bounds, duration: duration, timing: travel)
         Motion.animate(
             mask, key: "position", from: CGPoint(x: start.midX, y: start.midY),
-            to: mask.position, duration: duration, spring: true)
-        Motion.animate(before, key: "opacity", from: 1, to: 0, duration: duration * 0.39)
+            to: mask.position, duration: duration, timing: travel)
+        // Cross-fade during the middle of the reveal, not before it moves.
         Motion.animate(
-            content, key: "opacity", from: 0, to: 1, duration: duration * 0.70, delay: duration * 0.25)
+            before, key: "opacity", from: 1, to: 0, duration: duration * (closing ? 0.78 : 0.54),
+            timing: Motion.blend)
+        Motion.animate(
+            content, key: "opacity", from: 0, to: 1, duration: duration * (closing ? 0.52 : 0.66),
+            delay: duration * (closing ? 0.31 : 0.15), timing: Motion.unfold)
         if tall {
+            let cardLayer = closing ? before : content
+            let cardRect = closing ? start : end
+            let stripRect = closing ? end : start
+            // Keep the card centered in the moving aperture. A narrow strip
+            // otherwise shears off the side of the title before it fades.
+            let ratio = min(1, stripRect.width / cardRect.width)
+            let origin = cardLayer.position
+            var folded = CATransform3DMakeScale(ratio, ratio, 1)
+            folded.m41 = stripRect.midX - origin.x - ratio * (cardRect.midX - origin.x)
+            folded.m42 = stripRect.maxY - origin.y - ratio * (cardRect.maxY - origin.y)
             Motion.animate(
-                content, key: "transform.translation.y", from: end.height > start.height ? 8 : -4,
-                to: 0, duration: duration)
+                cardLayer, key: "transform",
+                from: NSValue(caTransform3D: closing ? CATransform3DIdentity : folded),
+                to: NSValue(caTransform3D: closing ? folded : CATransform3DIdentity),
+                duration: duration, timing: travel)
         }
         CATransaction.commit()
         let task = DispatchWorkItem { [weak self, weak before] in

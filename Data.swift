@@ -45,6 +45,8 @@ struct Report: Equatable {
     var dailyOutput = [Int](repeating: 0, count: 7)
     var current: Sample? { compacted ? nil : samples.last }
     var error: String?
+    enum QuotaState { case current, syncing, fallback }
+    var quotaState = QuotaState.current
 }
 
 // One stat per file. Comparing the complete signature also catches replacement

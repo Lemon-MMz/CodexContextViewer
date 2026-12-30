@@ -93,13 +93,27 @@ extension App {
         precondition(!model.compact && panel.frame.height > 400)
         let detailFrame = panel.frame
         let beforeSwitch = model.layout
-        precondition(InstrumentMetrics.remaining(nil) == nil)
-        precondition(InstrumentMetrics.remaining(fullPercentageFixture().current) == 0)
-        precondition(InstrumentMetrics.remaining(demo.current) == 134150)
+        func clickTitle(_ x: CGFloat) async {
+            let startTime = CACurrentMediaTime()
+            testClick(CGPoint(x: x + glassPad, y: panel.frame.height - 25 - glassPad))
+            while !model.compact && CACurrentMediaTime() - startTime < 0.20 {
+                try? await Task.sleep(nanoseconds: 2_000_000)
+            }
+            let elapsed = CACurrentMediaTime() - startTime
+            precondition(model.compact && elapsed < 0.08, "title should collapse immediately")
+            print("Header dispatch ms", elapsed * 1000)
+            await settle()
+            precondition(surface.subviews.count == 1 && surface.subviews.first === host)
+        }
         for layout in PanelLayout.allCases {
             model.selectLayout(layout)
             await settle()
             precondition(model.layout == layout && panel.frame == detailFrame)
+            await clickTitle(layout == .overview ? 103 : 201)
+            verifyShort(.quotas)
+            testClick(CGPoint(x: 105 + glassPad, y: 19 + glassPad))
+            await settle()
+            precondition(!model.compact && panel.frame == detailFrame)
             for (x, mode) in [
                 (useChinese ? 93.0 : 98.0, UsageMode.total), (useChinese ? 136.0 : 150.0, .days), (48.0, .fresh),
             ] {
@@ -119,6 +133,25 @@ extension App {
         testClick(CGPoint(x: 105 + glassPad, y: 19 + glassPad))
         await settle()
         precondition(!model.compact)
+        await clickTitle(111)
+        precondition(panel.frame == full && !model.shortened)
+        toggle()
+        await settle()
+        let title = CGPoint(x: 105 + glassPad, y: panel.frame.height - 25 - glassPad)
+        sendMouse(.leftMouseDown, title)
+        sendMouse(.leftMouseDragged, CGPoint(x: title.x - 75, y: title.y - 45))
+        sendMouse(.leftMouseUp, title)
+        await settle()
+        precondition(!model.compact && model.detached, "title drag collapsed the panel")
+        testClick(title)
+        try? await Task.sleep(nanoseconds: UInt64((max(NSEvent.doubleClickInterval, 0.35) + 0.38) * 1e9))
+        precondition(model.compact && model.detached && !model.shortened, "detached single title click")
+        restoreAnchor()
+        await settle()
+        toggle()
+        await settle()
+        precondition(!model.compact && !model.detached)
+        print("PASS title returns to prior width, attached and detached")
         testClick(CGPoint(x: 27 + glassPad, y: panel.frame.height - 25 - glassPad))
         await settle()
         verifyShort(.quotas)
@@ -176,7 +209,8 @@ extension App {
                 CGPoint(x: saved.width - 20, y: 21),
             ]
             : [
-                CGPoint(x: 40, y: 25), CGPoint(x: 320, y: 26), CGPoint(x: 200, y: 63),
+                CGPoint(x: 40, y: 25), CGPoint(x: 96, y: 32), CGPoint(x: 195, y: 32),
+                CGPoint(x: 320, y: 26), CGPoint(x: 200, y: 63),
                 CGPoint(x: 110, y: 126), CGPoint(x: 130, y: 269), CGPoint(x: 60, y: 345),
                 CGPoint(x: 190, y: 396), CGPoint(x: 313, y: 470),
             ]
@@ -340,21 +374,19 @@ func fullPercentageFixture() -> Report {
 
 extension App {
     @MainActor func testStatus() async {
-        func delay() async { try? await Task.sleep(nanoseconds: 390_000_000) }
+        func delay() async {
+            let settleTime = max(StatusPanel.openTime, StatusPanel.closeTime) + 0.10
+            try? await Task.sleep(nanoseconds: UInt64(settleTime * 1e9))
+        }
         let bounds = CGRect(x: 1512, y: 50, width: 1440, height: 850)
         let size = CGSize(width: 350, height: 539)
         let local = CGRect(origin: .zero, size: size)
-        var previousHeight: CGFloat = 0
-        for i in 0...100 {
-            let scale = StatusPanel.seed + (1 - StatusPanel.seed) * CGFloat(i) / 100
-            let rect = StatusPanel.outline(in: local, scale: scale).boundingBoxOfPath
-            precondition(abs(rect.maxY - local.maxY) < 0.001 && rect.width == local.width)
-            precondition(rect.height >= previousHeight && rect.height <= size.height)
-            if i == 0 { precondition(rect.height < rect.width / 1.5) }
-            previousHeight = rect.height
-        }
-        precondition(previousHeight == local.height)
-        print("PASS glass outline remains anchored and opens monotonically")
+        let seed = StatusPanel.outline(in: local, expanded: false).boundingBoxOfPath
+        let expanded = StatusPanel.outline(in: local, expanded: true).boundingBoxOfPath
+        precondition(expanded == local && seed.maxY == local.maxY && seed.width == local.width)
+        precondition(seed.height < seed.width / 1.5)
+        precondition(StatusPanel.closeTime > 0 && StatusPanel.closeTime < StatusPanel.openTime)
+        print("PASS anchored glass capsule and asymmetric menu timing")
         for x in [1513.0, 2150, 2940] {
             let anchor = CGRect(x: x, y: 900, width: 20, height: 30)
             let rect = StatusPanel.placement(anchor: anchor, screen: bounds, size: size)
@@ -377,6 +409,7 @@ extension App {
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0,
                 context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
         }
+        precondition(!button.isHighlighted)
         precondition(statusPanel.isStatusClick(screenPress(frame.midX)))
         precondition(!statusPanel.isStatusClick(screenPress(frame.maxX + 5)))
         model.compact = false
@@ -395,7 +428,7 @@ extension App {
         print("First status action ms", 1000 * (CACurrentMediaTime() - start), popup.frame)
         await delay()
         precondition(statusPanel.opened && popup.isVisible && popup.frame.width >= 343)
-        precondition(popup.hasShadow && statusPanel.hasSelection && statusPanel.viewModel.menuContentVisible)
+        precondition(popup.hasShadow && button.isHighlighted && statusPanel.viewModel.menuContentVisible)
         statusPanel.viewModel.selectChart(.fresh)
         statusPanel.sync()
         precondition(statusPanel.viewModel.chart == .fresh)
@@ -404,7 +437,7 @@ extension App {
         let popupFrame = popup.frame
         let fit = statusPanel.content.fittingSize
         let menu = NSMenuItem()
-        menu.representedObject = originalLayout == .overview ? PanelLayout.instrument : PanelLayout.overview
+        menu.representedObject = originalLayout == .overview ? PanelLayout.braun : PanelLayout.overview
         act(menu)
         await delay()
         precondition(model.layout != originalLayout && statusPanel.viewModel.layout == model.layout)
@@ -427,13 +460,13 @@ extension App {
         }
         send(popup, CGPoint(x: 190, y: popup.frame.height - 25))
         await delay()
-        precondition(!statusPanel.opened && !popup.isVisible && !statusPanel.hasSelection, "header")
+        precondition(!statusPanel.opened && !popup.isVisible && !button.isHighlighted, "header")
         status()
         await delay()
         status()
         await delay()
         precondition(!statusPanel.opened && !popup.isVisible && popup.alphaValue == 0, "status icon")
-        precondition(!statusPanel.hasSelection && !popup.ignoresMouseEvents && !statusPanel.viewModel.menuContentVisible)
+        precondition(!button.isHighlighted && !popup.ignoresMouseEvents && !statusPanel.viewModel.menuContentVisible)
         // Two clicks in the same run-loop cycle must not leave a visible shadow or a stale completion.
         status()
         status()
@@ -454,16 +487,56 @@ extension App {
         try? await Task.sleep(nanoseconds: 100_000_000)
         if !Motion.reduced {
             precondition(popup.ignoresMouseEvents && popup.isVisible)
+            precondition(!button.isHighlighted, "selection ends when dismissal begins")
         }
         status()
         await delay()
         precondition(statusPanel.opened && popup.isVisible && popup.alphaValue == 1)
-        precondition(statusPanel.hasSelection && !popup.ignoresMouseEvents && statusPanel.viewModel.menuContentVisible)
+        precondition(button.isHighlighted && !popup.ignoresMouseEvents && statusPanel.viewModel.menuContentVisible)
         status()
         await delay()
         precondition(!popup.isVisible && popup.alphaValue == 0)
         verifyOverlay()
-        print("PASS rapid reversals, independent overlay geometry and charts")
+        for fraction in [0.3, 0.7] {
+            status()
+            try? await Task.sleep(nanoseconds: UInt64(StatusPanel.openTime * fraction * 1e9))
+            status()
+            await delay()
+            precondition(!popup.isVisible && popup.alphaValue == 0 && !button.isHighlighted)
+            status()
+            await delay()
+            status()
+            try? await Task.sleep(nanoseconds: UInt64(StatusPanel.closeTime * fraction * 1e9))
+            status()
+            await delay()
+            precondition(statusPanel.opened && popup.isVisible && popup.alphaValue == 1)
+            precondition(statusPanel.viewModel.menuContentVisible && !popup.ignoresMouseEvents)
+            precondition(statusPanel.content.superview?.layer?.mask == nil)
+            status()
+            await delay()
+        }
+        print("PASS 30% and 70% reversals, independent overlay geometry and charts")
+        status()
+        await delay()
+        for _ in 0..<4 {
+            status()
+            try? await Task.sleep(nanoseconds: 75_000_000)
+            precondition(!button.isHighlighted && !statusPanel.opened)
+            status()
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            precondition(button.isHighlighted && statusPanel.opened)
+        }
+        await delay()
+        precondition(button.isHighlighted && popup.isVisible)
+        statusPanel.withBarMenu {
+            precondition(button.isHighlighted && !statusPanel.opened)
+            precondition(!popup.isVisible, "settings should replace the panel")
+        }
+        precondition(!button.isHighlighted)
+        statusPanel.withBarMenu { precondition(button.isHighlighted && !popup.isVisible) }
+        precondition(!button.isHighlighted)
+        verifyOverlay()
+        print("PASS native button highlight across repeated clicks and panel-to-menu handoff")
         panel.orderOut(nil)
         status()
         await delay()

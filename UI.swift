@@ -27,18 +27,36 @@ func dateText(_ d: Date?, _ fmt: String = "MM/dd HH:mm") -> String {
     f.dateFormat = fmt
     return f.string(from: d)
 }
+extension Report {
+    var quotaHelp: String {
+        var lines = [String]()
+        switch quotaState {
+        case .current: break
+        case .syncing: lines.append(L("正在同步额度…", "Refreshing limits…"))
+        case .fallback: lines.append(L("额度同步未完成，显示最近记录", "Sync incomplete · Last known limits"))
+        }
+        for span in [300, 10080] {
+            guard let q = limits[span] else { continue }
+            let name = span == 300 ? L("5 小时", "5h") : L("每周", "Week")
+            let state = q.remaining == nil ? L("已过期，上次更新", "Expired · Updated") : L("更新于", "Updated")
+            lines.append("\(name) · \(state) \(dateText(q.at))")
+        }
+        return lines.map { "\n" + $0 }.joined()
+    }
+}
+
 func updatedClockText(_ d: Date?) -> String {
     guard let d else { return "—" }
     return dateText(d, Calendar.current.isDateInToday(d) ? "HH:mm" : "MM/dd HH:mm")
 }
 
 enum PanelLayout: String, CaseIterable {
-    case overview, instrument
+    case overview, braun
 
     var title: String {
         switch self {
         case .overview: return L("原生概览", "Overview")
-        case .instrument: return L("上下文仪表", "Context dial")
+        case .braun: return L("博朗刻度", "Braun scale")
         }
     }
 
@@ -64,7 +82,7 @@ extension EnvironmentValues {
 
 // Keep the alert thresholds independent of the display palette.
 enum MeterStyle {
-    case session, capacity, weekly, warning, critical, unavailable
+    case session, capacity, warning, critical, unavailable
 
     static func context(_ value: Double?) -> Self {
         guard let value else { return .unavailable }
@@ -73,11 +91,11 @@ enum MeterStyle {
         return .session
     }
 
-    static func quota(_ value: Double?, weekly: Bool = false) -> Self {
+    static func quota(_ value: Double?) -> Self {
         guard let value else { return .unavailable }
         if value <= 10 { return .critical }
         if value <= 20 { return .warning }
-        return weekly ? .weekly : .capacity
+        return .capacity
     }
 }
 
@@ -101,13 +119,16 @@ struct PanelInk: DynamicProperty {
 
     @Environment(\.panelLayout) private var layout
     private var dark: Bool { scheme == .dark }
-    var value: Color { tone(Color(red: 0.085, green: 0.12, blue: 0.18), dark: 1) }
+    var signal: Color { contrast == .increased ? .primary : Color(rgb: dark ? 0xff8149 : 0xe54815) }
+    var signalText: Color { dark ? signal : Color(rgb: 0xb33810) }
+    var paper: Color { Color(rgb: dark ? 0x191918 : 0xfafaf8) }
+    var value: Color { layout == .braun ? .primary : tone(Color(red: 0.085, green: 0.12, blue: 0.18), dark: 1) }
     var label: Color { tone(Color(red: 0.26, green: 0.31, blue: 0.39), dark: 0.87) }
-    var note: Color { tone(Color(red: 0.32, green: 0.37, blue: 0.45), dark: 0.73) }
-    var input: Color { dark ? Color(rgb: 0x68a4ff) : Color(rgb: 0x2977ef) }
-    var peak: Color { dark ? Color(rgb: 0x8abaff) : Color(rgb: 0x519cfd) }
+    var note: Color { layout == .braun && contrast != .increased ? Color(rgb: dark ? 0xbdbdb6 : 0x666660) : tone(Color(red: 0.32, green: 0.37, blue: 0.45), dark: 0.73) }
+    var input: Color { layout == .braun ? value : dark ? Color(rgb: 0x68a4ff) : Color(rgb: 0x2977ef) }
+    var peak: Color { layout == .braun ? value : dark ? Color(rgb: 0x8abaff) : Color(rgb: 0x519cfd) }
     var output: Color {
-        if layout == .instrument { return dark ? Color(rgb: 0x46c5d3) : Color(rgb: 0x00adbb) }
+        if layout == .braun { return signal }
         return dark ? Color(rgb: 0x49ceb1) : Color(rgb: 0x11b48d)
     }
 
@@ -116,21 +137,20 @@ struct PanelInk: DynamicProperty {
         func palette(_ label: UInt32, _ first: UInt32, _ last: UInt32) -> [Color] {
             text ? [Color(rgb: label), Color(rgb: label)] : [Color(rgb: first), Color(rgb: last)]
         }
+        if layout == .braun && (style == .session || style == .capacity) {
+            let tone = text ? value : signal
+            return [tone, tone]
+        }
         switch style {
         case .session:
             let color = Color(rgb: dark ? 0x89bcff : 0x155fc9)
             return text ? [color, color] : [peak, input]
-        case .weekly where layout == .instrument:
-            return dark ? palette(0xc3b5ff, 0x998bee, 0xb5a3ff) : palette(0x59479d, 0xaa97f4, 0x7861d8)
-        case .capacity, .weekly:
-            if layout == .instrument {
-                return dark ? palette(0x70e0eb, 0x69e4ea, 0x46c5d3) : palette(0x076575, 0x47d1de, 0x00adbb)
-            }
+        case .capacity:
             return dark ? palette(0x68dcc3, 0x70e1be, 0x49ceb1) : palette(0x05735d, 0x43cda4, 0x11b48d)
         case .warning:
             return dark ? palette(0xffb570, 0xffc18d, 0xf7a461) : palette(0xad4805, 0xffad42, 0xf47e21)
         case .critical:
-            return dark ? palette(0xff95a4, 0xff7e91, 0xff8298) : palette(0xbd273e, 0xff6376, 0xf34961)
+            return dark ? palette(0xff6054, 0xff493b, 0xff5344) : palette(0xbd273e, 0xff6376, 0xf34961)
         case .unavailable: return [note, note]
         }
     }
@@ -148,7 +168,6 @@ struct Donut: View {
     let number: Double?
     private let ink = PanelInk()
     let tint: MeterStyle
-    @Environment(\.panelLayout) private var layout
 
     private func meter<S: Shape>(_ shape: S) -> some View {
         ZStack {
@@ -162,8 +181,7 @@ struct Donut: View {
     }
 
     var body: some View {
-        if layout == .instrument { meter(RoundedRectangle(cornerRadius: 4)) }
-        else { meter(Circle()) }
+        meter(Circle())
     }
 }
 
@@ -231,6 +249,22 @@ private struct GlassIconFeedback: ButtonStyle {
     }
 }
 
+private struct TitleButtonStyle: ButtonStyle {
+    @StateObject private var titleHover = HoverFlag()
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.primary.opacity(configuration.isPressed ? 0.10 : titleHover.active ? 0.05 : 0))
+                    .padding(.vertical, 4)
+            }
+            .onHover { inside in
+                withAnimation(Motion.reduced ? nil : .easeOut(duration: 0.10)) { titleHover.active = inside }
+            }
+    }
+}
+
 private struct SubtlePressButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -240,6 +274,7 @@ private struct SubtlePressButtonStyle: ButtonStyle {
 }
 
 struct SessionRowButton: View {
+    @Environment(\.panelLayout) private var layout
     private let ink = PanelInk()
     let title: String
     let mode: String
@@ -261,6 +296,8 @@ struct SessionRowButton: View {
                 Text(mode)
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(ink.note)
+                    .padding(layout == .braun ? 4 : 0)
+                    .background(Color.primary.opacity(layout == .braun ? 0.055 : 0), in: RoundedRectangle(cornerRadius: 4))
                 Image(systemName: "chevron.down")
                     .font(.system(size: 9.5, weight: .semibold))
                     .foregroundStyle(ink.note)
@@ -270,7 +307,7 @@ struct SessionRowButton: View {
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(Color.primary)
-                    .opacity(hover.active ? 0.18 : 0.085)
+                    .opacity(hover.active ? 0.18 : (layout == .braun ? 0 : 0.085))
             )
             .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
@@ -283,6 +320,7 @@ struct SessionRowButton: View {
 }
 
 struct LimitLine: View {
+    @Environment(\.panelLayout) private var layout
     private let ink = PanelInk()
     let name: String
     let q: Quota?
@@ -296,14 +334,14 @@ struct LimitLine: View {
                 .foregroundStyle(ink.label)
                 .frame(width: 42, alignment: .leading)
             VStack(alignment: .leading, spacing: 5) {
-                Track(number: remaining, tint: barColor, height: 5.5)
+                LimitScale(remaining: remaining, style: barColor)
                 Text(resetText(q))
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(ink.note)
             }
             Text(q != nil && remaining == nil ? L("待更新", "—") : pct(remaining))
                 .font(.system(size: 15, weight: ink.figureWeight, design: .rounded))
-                .foregroundStyle(ink.gradient(barColor, text: true))
+                .foregroundStyle(barColor == .capacity ? ink.value : ink.colors(barColor, text: true)[0])
                 .monospacedDigit()
                 .frame(width: 50, alignment: .trailing)
         }
@@ -378,7 +416,13 @@ struct Trend: View {
     @StateObject private var point = FocusPoint()
     @Environment(\.colorScheme) private var scheme
     @Environment(\.panelLayout) private var layout
-    private let barHeight: CGFloat = 61
+    private var barHeight: CGFloat { layout == .braun && dayMode ? 44 : 61 }
+
+    private func weekdayLabel(_ day: Date?) -> String {
+        guard let day else { return "—" }
+        let names = useChinese ? ["日", "一", "二", "三", "四", "五", "六"] : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+        return names[Calendar.current.component(.weekday, from: day) - 1]
+    }
 
     var dayMode: Bool { mode == .days }
     var recent: [Sample] { Array(report.samples.suffix(24)) }
@@ -389,13 +433,7 @@ struct Trend: View {
         return GeometryReader { geo in
             let pitch = (geo.size.width + spacing) / CGFloat(max(bars.count, 1))
             let width = min(dayMode ? 42 : 14, pitch - spacing)
-            Group {
-                if layout == .instrument {
-                    UsageCurve(bars: bars, selected: selected, daily: dayMode)
-                } else {
-                    columns(bars, selected: selected, maximum: maximum, spacing: spacing, width: width)
-                }
-            }
+            columns(bars, selected: selected, maximum: maximum, spacing: spacing, width: width)
             .frame(width: geo.size.width, height: barHeight, alignment: .bottomTrailing)
             .background {
                 VStack(spacing: 0) {
@@ -409,13 +447,9 @@ struct Trend: View {
             .onContinuousHover { phase in
                 var next: Int?
                 if case .active(let location) = phase, !bars.isEmpty {
-                    if layout == .instrument {
-                        next = min(bars.count - 1, max(0, Int(location.x / geo.size.width * CGFloat(bars.count))))
-                    } else {
-                        let pos = (geo.size.width - location.x + spacing / 2) / (width + spacing)
-                        let index = bars.count - 1 - Int(pos)
-                        if bars.indices.contains(index) { next = index }
-                    }
+                    let pos = (geo.size.width - location.x + spacing / 2) / (width + spacing)
+                    let index = bars.count - 1 - Int(pos)
+                    if bars.indices.contains(index) { next = index }
                 }
                 if point.hover != next { point.hover = next }
             }
@@ -434,7 +468,7 @@ struct Trend: View {
                 let isSelected = n == selected
                 ZStack(alignment: .bottom) {
                     if let bar, bar.total > 0 {
-                        let shape = RoundedRectangle(cornerRadius: min(3.5, width * 0.36), style: .continuous)
+                        let shape = RoundedRectangle(cornerRadius: layout == .braun ? 1 : min(3.5, width * 0.36), style: .continuous)
                         let outputHeight = height * (CGFloat(bar.output) / CGFloat(bar.total))
                         let inputHeight = height - outputHeight
                         VStack(spacing: 0) {
@@ -448,7 +482,10 @@ struct Trend: View {
                         .frame(width: width, height: height)
                         .clipShape(shape)
                         .overlay(shape.strokeBorder(isSelected ? ink.input : Color.clear, lineWidth: 1))
-                        .opacity(isSelected ? 1 : 0.94)
+                        .opacity(isSelected ? 1 : (layout == .braun ? 0.18 : 0.94))
+                        .overlay(alignment: .top) {
+                            if layout == .braun && isSelected { ink.signal.frame(height: min(2, height)) }
+                        }
                     } else if bar != nil {
                         Capsule().fill(ink.note).frame(width: width, height: 1)
                     } else {
@@ -490,7 +527,9 @@ struct Trend: View {
                                 .font(.system(size: 11.5, weight: isActive ? .semibold : .medium))
                                 .padding(.horizontal, 9).frame(height: 22)
                                 .background {
-                                    if isActive {
+                                    if layout == .braun && isActive {
+                                        RoundedRectangle(cornerRadius: 3).fill(ink.value)
+                                    } else if isActive {
                                         Capsule().fill(scheme == .dark ? Color.white.opacity(0.18) : Color.white)
                                             .shadow(color: .black.opacity(0.10), radius: 1, y: 1)
                                             .overlay(
@@ -500,7 +539,7 @@ struct Trend: View {
                                             )
                                     }
                                 }
-                                .foregroundStyle(isActive ? ink.value : ink.note)
+                                .foregroundStyle(isActive ? (layout == .braun ? ink.paper : ink.value) : ink.note)
                                 .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
@@ -509,8 +548,9 @@ struct Trend: View {
                 }
                 .padding(2)
                 .background(Color.primary.opacity(scheme == .dark ? 0.08 : 0.055), in: Capsule())
+                .layoutPriority(layout == .braun ? 1 : 0)
                 Spacer(minLength: 4)
-                Text(displayed.map { (point.hover == nil ? units($0.total) : $0.total.formatted()) + " tokens" } ?? "—")
+                Text(displayed.map { (point.hover == nil && (layout != .braun || !useChinese) ? units($0.total) : $0.total.formatted()) + " tokens" } ?? "—")
                     .help(displayed.map { $0.total.formatted() + " tokens" } ?? "—")
                     .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                     .foregroundStyle(ink.value)
@@ -518,7 +558,20 @@ struct Trend: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.80)
             }
-            chart(bars, selected: i)
+            VStack(spacing: 3) {
+                chart(bars, selected: i)
+                if layout == .braun && dayMode {
+                    HStack(spacing: 8) {
+                        ForEach(0..<7) { index in
+                            let day = Calendar.current.date(byAdding: .day, value: index - 6, to: Date())
+                            Text(index == 6 ? L("今", "Now") : weekdayLabel(day))
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(index == i ? ink.signalText : ink.note)
+                                .frame(maxWidth: .infinity)
+                        }
+                    }.frame(height: 14)
+                }
+            }
             HStack(spacing: 6) {
                 if let current = displayed {
                     let inputLabel = mode == .fresh ? L("新增输入", "Fresh") : L("输入", "Input")
@@ -582,8 +635,24 @@ struct Viewer: View {
     private let ink = PanelInk()
     @ObservedObject var model: Model
     var tracksPointer = true
+    var holdingCard = false
     var offscreenPreview = false
     @Environment(\.colorScheme) private var scheme
+
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private var frostedBraun: Bool {
+        model.layout == .braun && !reduceTransparency
+    }
+
+    private var panelTint: Color {
+        switch model.layout {
+        case .braun:
+            return ink.paper.opacity(frostedBraun ? (scheme == .dark ? 0.50 : 0.54) : 1)
+        case .overview:
+            return Color(rgb: scheme == .dark ? 0x151b29 : 0xecf1f9).opacity(0.44)
+        }
+    }
 
     var r: Report { model.report }
     var s: Sample? { r.current }
@@ -591,6 +660,11 @@ struct Viewer: View {
     var w: Quota? { r.limits[10080] }
 
     private var quotaSummary: (text: String, color: MeterStyle?) {
+        switch r.quotaState {
+        case .current: break
+        case .syncing: return (L("同步中", "Syncing"), .unavailable)
+        case .fallback: return (L("上次记录", "Last known"), .unavailable)
+        }
         let hRem = h?.remaining
         let wRem = w?.remaining
         if let wRem, wRem <= 10 { return (L("周额度告急", "Weekly critical"), MeterStyle.critical) }
@@ -666,6 +740,7 @@ struct Viewer: View {
         let hint =
             "\(r.chat?.title ?? L("等待会话", "Waiting for a session")) · \(r.mode)\n\(label)\n"
             + L("单击展开，按住拖动", "Click to expand · Drag to move")
+            + (last ? r.quotaHelp : "")
         let mainPill = HStack(spacing: short ? 3 : (useChinese ? 6 : 10)) {
             grip
             Button(action: model.toggle) {
@@ -683,7 +758,7 @@ struct Viewer: View {
                             MeterStyle.quota(h?.remaining))
                         item(
                             short ? L("每周", "7d") : L("周", "7d"), w?.remaining,
-                            MeterStyle.quota(w?.remaining, weekly: model.layout == .instrument))
+                            MeterStyle.quota(w?.remaining))
                     }
                     if !short {
                         Image(systemName: "chevron.down")
@@ -724,6 +799,14 @@ struct Viewer: View {
         }
     }
 
+    private var titleHelp: String {
+        if model.isStatusPanel { return L("收起", "Dismiss") }
+        if model.detached {
+            return L("单击返回浮条，拖动移动，双击恢复贴靠", "Click to collapse · Drag to move · Double-click to reattach")
+        }
+        return L("单击返回浮条，拖动移动", "Click to collapse · Drag to move")
+    }
+
     var card: some View {
         let qStatus = quotaSummary
         return VStack(alignment: .leading, spacing: 10) {
@@ -737,44 +820,26 @@ struct Viewer: View {
                         action: model.changeLength
                     )
                 }
-                if model.isStatusPanel {
-                    Button(action: model.toggle) {
-                        HStack(spacing: 6) {
-                            Image(systemName: model.layout == .overview ? "waveform.path.ecg" : "waveform")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(ink.gradient(.session, text: true))
-                            Text(L("Codex 用量", "Codex Usage"))
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(ink.value)
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                        }
-                        .padding(.horizontal, 4)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .frame(height: 26)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(SubtlePressButtonStyle())
-                    .help(L("收起", "Collapse"))
-                } else {
+                Button(action: model.toggle) {
                     HStack(spacing: 6) {
-                        Image(systemName: model.layout == .overview ? "waveform.path.ecg" : "waveform")
+                        Image(systemName: "waveform.path.ecg")
                             .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(ink.gradient(.session, text: true))
+                            .foregroundStyle(model.layout == .braun ? Color.primary : ink.colors(.session, text: true)[0])
                         Text(L("Codex 用量", "Codex Usage"))
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(ink.value)
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                     }
-                    .padding(.horizontal, 2)
-                    .frame(height: 26)
-                    .help(
-                        model.detached
-                            ? L("拖动移动，双击恢复贴靠右上角", "Drag to move · Double-click to reattach")
-                            : L("拖动移动", "Drag to move"))
+                    .padding(.horizontal, model.isStatusPanel ? 4 : 2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(height: 36)
+                    .contentShape(Rectangle())
                 }
-                if !model.isStatusPanel { Spacer(minLength: 4) }
+                .buttonStyle(TitleButtonStyle())
+                .padding(.vertical, -5)
+                .accessibilityHint(model.isStatusPanel ? L("收起", "Dismiss") : L("返回浮条", "Return to strip"))
+                .help(titleHelp)
                 if !model.isStatusPanel && model.detached {
                     HoverIconButton(
                         symbol: "arrow.up.right",
@@ -792,6 +857,9 @@ struct Viewer: View {
             }
             .padding(.horizontal, 3)
 
+            .overlay(alignment: .bottom) {
+                if model.layout == .braun { Rectangle().frame(height: 1).padding(.horizontal, 7).offset(y: 5) }
+            }
             // Subtle embedded session selector (no hard border cage)
             SessionRowButton(
                 title: r.chat?.title ?? L("选择对话", "Choose session"),
@@ -800,28 +868,31 @@ struct Viewer: View {
                 action: model.pick
             )
 
-            if model.layout == .overview {
-                OverviewMetrics(sample: s)
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Text(L("账号剩余额度", "Remaining limits"))
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(ink.value)
-                        Spacer()
-                        Text(qStatus.text)
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(ink.gradient(qStatus.color ?? .capacity, text: true))
-                            .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(ink.gradient(qStatus.color ?? .capacity).opacity(0.12), in: Capsule())
+            if model.layout == .braun { BraunMetrics(sample: s) }
+            else { OverviewMetrics(sample: s) }
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text(L("账号剩余额度", "Remaining limits"))
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(ink.value)
+                    Spacer()
+                    HStack(spacing: 5) {
+                        if model.layout == .braun && qStatus.color == nil {
+                            Circle().fill(Color(rgb: 0x2b7a54)).frame(width: 5, height: 5)
+                        }
+                        Text(qStatus.text).font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(qStatus.color.map { ink.colors($0, text: true)[0] } ?? ink.note)
                     }
-                    LimitLine(name: L("5 小时", "5 hr"), q: h)
-                    LimitLine(name: L("每周", "Week"), q: w)
                 }
-                .padding(.horizontal, 15)
-                .frame(height: 134)
-                .softGlassZone(cornerRadius: 18)
-            } else {
-                InstrumentMetrics(sample: s, hourly: h, weekly: w)
+                LimitLine(name: L("5 小时", "5 hr"), q: h)
+                LimitLine(name: L("每周", "Week"), q: w)
+            }
+            .padding(.horizontal, model.layout == .braun ? 7 : 15)
+            .frame(height: model.layout == .braun ? 122 : 134)
+            .background {
+                if model.layout == .braun {
+                    VStack { Divider(); Spacer(); Divider() }.padding(.horizontal, 7)
+                } else { Color.clear.softGlassZone(cornerRadius: 18) }
             }
 
             Trend(report: r, mode: model.chart, select: model.selectChart)
@@ -840,7 +911,7 @@ struct Viewer: View {
             // Unified single footer floating cleanly inside the clear outer shell
             HStack(spacing: 6) {
                 Circle()
-                    .fill(ink.gradient(footerStatusColor))
+                    .fill(model.layout == .braun && footerStatusColor != .critical ? ink.signal : ink.colors(footerStatusColor)[0])
                     .frame(width: 6, height: 6)
                 Text(
                     r.error
@@ -863,20 +934,43 @@ struct Viewer: View {
         .padding(.vertical, 12)
         .padding(.horizontal, 14)
         .frame(width: 350)
+        // Let the card's glass finish travelling after its labels have faded.
+        .opacity(holdingCard ? 0 : 1)
+        .animation(Motion.reduced ? nil : .easeInOut(duration: Motion.close * 0.43), value: holdingCard)
         .opacity(model.menuContentVisible ? 1 : 0)
         .background {
             RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .fill(model.layout == .instrument
-                      ? (scheme == .dark ? Color(rgb: 0x0c2037) : Color(rgb: 0xe5f1ff)).opacity(0.60)
-                      : (scheme == .dark ? Color(rgb: 0x151b29) : Color(rgb: 0xecf1f9)).opacity(0.44))
+                .fill(panelTint)
         }
         .appleLiquidGlass(
             in: RoundedRectangle(cornerRadius: 28, style: .continuous),
             offscreenPreview: offscreenPreview)
+        .overlay {
+            if frostedBraun {
+                let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+                let rim = scheme == .dark ? Color.white : Color.black
+                let strength = scheme == .dark ? 0.21 : 0.085
+                let reflection = LinearGradient(stops: [
+                    .init(color: rim.opacity(strength), location: 0),
+                    .init(color: rim.opacity(strength * 0.15), location: 0.055),
+                    .init(color: rim.opacity(strength * 0.15), location: 0.945),
+                    .init(color: rim.opacity(strength), location: 1)
+                ], startPoint: .top, endPoint: .bottom)
+                shape.strokeBorder(reflection, lineWidth: 0.7)
+                    .background {
+                        if scheme == .dark {
+                            shape.strokeBorder(reflection, lineWidth: 3)
+                                .blur(radius: 3).opacity(0.48).clipShape(shape)
+                        }
+                    }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 
     var body: some View {
-        Group { if model.compact { strip } else { card } }
+        Group { if model.compact && !holdingCard { strip } else { card } }
             .padding(model.isStatusPanel ? 0 : glassPad)
             .font(.system(size: 13))
             .fixedSize()

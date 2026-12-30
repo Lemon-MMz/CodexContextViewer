@@ -87,6 +87,10 @@ extension App {
         {
             statusPanel.close()
         }
+        if n.name == NSWorkspace.didWakeNotification {
+            quotaOpening = true
+            scheduleData(after: 0.05)
+        }
         count("focus")
         if n.name == NSWorkspace.didActivateApplicationNotification { inspectUntil = .distantPast }
         refreshFocus()
@@ -109,6 +113,7 @@ extension App {
         let wasForeground = foreground
         let front = NSWorkspace.shared.frontmostApplication
         let isHost = front?.bundleIdentifier == "com.openai.codex"
+        if isHost && !wasForeground { quotaOpening = true }
         activePID = isHost ? front?.processIdentifier : nil
         if let pid = activePID { hostPID = pid }
         if hostPID == nil {
@@ -431,6 +436,48 @@ extension App {
         readTimer = timer
         RunLoop.main.add(timer, forMode: .common)
     }
+    // Called on the main thread after each local read. Disk reads and CLI work never block one another.
+    func withAccountLimits(_ local: Report) -> Report {
+        var report = local
+        let now = Date()
+        let visible = watching || statusPanel.opened || prefs.integer(forKey: "barMode") >= 2
+        if automaticQuotas && !testing {
+            report.limits = quotaSync.merged(with: local.limits)
+            if visible || quotaManual {
+                let begin = quotaSync.begin(report.limits, now: now, opening: quotaOpening, manual: quotaManual)
+                quotaOpening = false
+                quotaManual = false
+                if begin {
+                    DispatchQueue.global(qos: .utility).async { [weak self] in
+                        let values = CodexLimits.read(at: now)
+                        DispatchQueue.main.async { [weak self] in
+                            guard let self, self.automaticQuotas, self.quotaSync.started == now else { return }
+                            self.quotaSync.finish(values, now: Date())
+                            self.scheduleData(after: 0)
+                        }
+                    }
+                }
+            }
+            if quotaSync.started != nil {
+                report.quotaState = .syncing
+            } else if quotaSync.needsFallback(report.limits, now: now) {
+                report.quotaState = .fallback
+            }
+        }
+        let next = report.limits.values.map(\.reset).filter { $0 > now }.min()
+        if quotaResetTimer?.isValid != true || quotaResetTimer?.fireDate != next {
+            quotaResetTimer?.invalidate()
+            quotaResetTimer = nil
+            if let next {
+                let timer = Timer(fire: next, interval: 0, repeats: false) { [weak self] _ in
+                    self?.scheduleData(after: 0)
+                }
+                quotaResetTimer = timer
+                RunLoop.main.add(timer, forMode: .common)
+            }
+        }
+        return report
+    }
     func requestData() {
         guard !testing else { return }
         if busy {
@@ -444,11 +491,12 @@ extension App {
         let key = pin
         let title = lastTitle
         worker.async { [self] in
-            let report = autoreleasepool { reader.load(pin: key, title: title) }
+            let local = autoreleasepool { reader.load(pin: key, title: title) }
             DispatchQueue.main.async { [self] in
                 busy = false
                 defer { if pendingRead { requestData() } }
                 guard version == generation, key == pin else { return }
+                let report = withAccountLimits(local)
                 let shouldTick =
                     (model.report.limits.values.contains { $0.reset > lastDraw && $0.reset <= Date() })
                     || (panel.isVisible && !model.compact && Date().timeIntervalSince(lastDraw) > 30)

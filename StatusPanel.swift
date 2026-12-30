@@ -1,17 +1,19 @@
 import AppKit
 import SwiftUI
 
-// Status items hosted by the system clear their pressed appearance on mouse-up.
-// Draw the persistent selection without intercepting the button's events.
-private final class StatusSelection: NSView {
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    override func draw(_ dirtyRect: NSRect) {
-        let rect = bounds.insetBy(dx: 0.5, dy: max(1, (bounds.height - 24) / 2))
-        let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-        NSColor.labelColor.withAlphaComponent(contrast ? 0.18 : 0.10).setFill()
-        NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2).fill()
+#if compiler(>=6.4)
+@available(macOS 27.0, *)
+extension App: NSStatusItemExpandedInterfaceDelegate {
+    func statusItem(_ statusItem: NSStatusItem, didBegin session: NSStatusItemExpandedInterfaceSession) {
+        statusPanel.open()
+        if !statusPanel.opened { session.cancel() }
+    }
+
+    func statusItemDidEndExpandedInterfaceSession(_ statusItem: NSStatusItem, animated: Bool) {
+        statusPanel.close(animated: animated)
     }
 }
+#endif
 
 /// A separate, pre-laid-out panel keeps the HUD's anchor and visibility independent.
 final class StatusPanel {
@@ -20,13 +22,15 @@ final class StatusPanel {
         backing: .buffered, defer: false)
     let viewModel = Model()
     lazy var content = NSHostingView(rootView: Viewer(model: viewModel))
-    private let selection = StatusSelection()
     // The hosting view and its glass stay together inside one unflipped layer.
     private let surface = NSView()
     private var originX: CGFloat = 0
     private static let transitionKey = "viewer.menu"
-    static let seed: CGFloat = 0.075
-    var hasSelection: Bool { selection.superview != nil }
+    // Only the glass reaches the 28-point capsule at the status item.
+    static let seed: CGFloat = 0.08
+    static let openTime: TimeInterval = 0.38
+    static let closeTime: TimeInterval = 0.34
+    private var cleanup: DispatchWorkItem?
     private var local: Any?
     private var global: Any?
     private var epoch = 0
@@ -34,8 +38,30 @@ final class StatusPanel {
     var menuTracking = false
     private weak var owner: App?
 
+    // AppKit owns the highlight for the entire expanded interface session.
+    // Older systems and direct button actions use the standard button highlight.
+    private var usesSystemSession: Bool {
+        #if compiler(>=6.4)
+        if #available(macOS 27.0, *) { return owner?.bar.expandedInterfaceDelegate != nil }
+        #endif
+        return false
+    }
+
+    func withBarMenu(_ showMenu: () -> Void) {
+        close(animated: false)
+        let button = owner?.bar.button
+        button?.highlight(true)
+        defer { button?.highlight(false) }
+        showMenu()
+    }
+
     func prepare(_ app: App) {
         owner = app
+        #if compiler(>=6.4)
+        if #available(macOS 27.0, *), !app.testing {
+            app.bar.expandedInterfaceDelegate = app
+        }
+        #endif
         viewModel.compact = false
         viewModel.isStatusPanel = true
         viewModel.menuContentVisible = false
@@ -83,7 +109,7 @@ final class StatusPanel {
             guard let self, !self.menuTracking, let app = self.owner else { return event }
             if event.type == .keyDown {
                 if event.keyCode == 53 && self.opened {
-                    self.close()
+                    self.close(animated: false)
                     return nil
                 }
                 return event
@@ -99,7 +125,7 @@ final class StatusPanel {
             object: nil)
     }
     // A system-hosted menu bar can report the same press as an outside
-    // click before forwarding it to the status button. Only the button toggles.
+    // click before forwarding it to the status button.
     func isStatusClick(_ event: NSEvent) -> Bool {
         guard let button = owner?.bar.button, let host = button.window else { return false }
         if event.window === host { return true }
@@ -120,19 +146,17 @@ final class StatusPanel {
         return CGRect(origin: CGPoint(x: x.rounded(), y: max(screen.minY + 4, y.rounded())), size: size)
     }
     func toggle() {
-        if opened {
-            close()
-            return
-        }
-        guard let app = owner, let b = app.bar.button, let w = b.window,
+        if opened { close() } else { open() }
+    }
+
+    fileprivate func open() {
+        guard !opened, let app = owner, let b = app.bar.button, let w = b.window,
             let screen = w.screen ?? NSScreen.main
         else { return }
         epoch &+= 1
         let reversing = window.isVisible
         opened = true
-        selection.frame = b.bounds
-        selection.autoresizingMask = [.width, .height]
-        if selection.superview !== b { b.addSubview(selection) }
+        if !usesSystemSession { b.highlight(true) }
         b.setAccessibilityExpanded(true)
         sync()
         var anchor = w.convertToScreen(b.convert(b.bounds, to: nil))
@@ -145,9 +169,13 @@ final class StatusPanel {
                 anchor = CGRect(x: cursor.x, y: pointerScreen.visibleFrame.maxY, width: 1, height: 1)
             }
         }
-        let rect = Self.placement(anchor: anchor, screen: display.visibleFrame, size: content.fittingSize)
-        originX = min(rect.width, max(0, anchor.midX - rect.minX))
-        if window.frame != rect { window.setFrame(rect, display: false) }
+        // Changing the item width during a reversal must not move the material
+        // out from under the pointer. Do a fresh placement only on a new open.
+        if !reversing {
+            let rect = Self.placement(anchor: anchor, screen: display.visibleFrame, size: content.fittingSize)
+            originX = min(rect.width, max(0, anchor.midX - rect.minX))
+            if window.frame != rect { window.setFrame(rect, display: false) }
+        }
         window.ignoresMouseEvents = false
         content.layoutSubtreeIfNeeded()
         content.displayIfNeeded()
@@ -155,17 +183,35 @@ final class StatusPanel {
         // Synthetic tests exercise outside dismissal with a local window.
         // Real desktop clicks must not race their scripted open/close sequence.
         guard !app.testing else { return }
+        let openedAt = ProcessInfo.processInfo.systemUptime
         global = NSEvent.addGlobalMonitorForEvents(matching: [
             .leftMouseDown, .rightMouseDown, .otherMouseDown,
         ]) { [weak self] event in
-            guard let self, !self.menuTracking, !self.isStatusClick(event) else { return }
+            guard let self, !self.menuTracking, event.timestamp >= openedAt else { return }
+            if self.isStatusClick(event) {
+                // The menu bar host can consume a second press without a button action.
+                #if compiler(>=6.4)
+                if #available(macOS 27.0, *), event.type == .leftMouseDown {
+                    self.owner?.bar.expandedInterfaceSession?.cancel()
+                }
+                #endif
+                return
+            }
             self.close()
         }
+        app.quotaOpening = true
         app.scheduleData(after: 0.02)
     }
     func close(animated: Bool = true) {
         guard opened else { return }
         opened = false
+        if usesSystemSession {
+            #if compiler(>=6.4)
+            if #available(macOS 27.0, *) { owner?.bar.expandedInterfaceSession?.cancel() }
+            #endif
+        } else {
+            owner?.bar.button?.highlight(false)
+        }
         owner?.bar.button?.setAccessibilityExpanded(false)
         epoch &+= 1
         if let global {
@@ -185,103 +231,119 @@ final class StatusPanel {
         return t
     }
 
-    // The panel keeps its proportions until the last part of the journey.
-    // Round and shorten just the glass near the item, without stretching text.
-    static func outline(in bounds: CGRect, scale: CGFloat) -> CGPath {
-        let t = min(1, max(0, (scale - seed) / (0.43 - seed)))
-        let fold = 1 - t * t * (3 - 2 * t)
-        let height = bounds.height * (1 - 0.66 * fold)
+    // The content has its full bounds until the readings fade. The glass
+    // then folds toward the top edge without stretching the text.
+    static func outline(in bounds: CGRect, expanded: Bool) -> CGPath {
+        let height = expanded ? bounds.height : min(bounds.height, bounds.width * 0.54)
         let rect = CGRect(x: bounds.minX, y: bounds.maxY - height, width: bounds.width, height: height)
-        let radius = 16 + (min(height, bounds.width) * 0.49 - 16) * fold
+        let radius: CGFloat = expanded ? 22 : height * 0.49
         return CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
     }
 
-    private func animateOutline(on layer: CALayer, from: CGFloat, to: CGFloat, along scale: CABasicAnimation) {
-        let mask = CAShapeLayer()
-        mask.frame = layer.bounds
-        let shape = CAKeyframeAnimation(keyPath: "path")
-        shape.values = (0...24).map { i in
-            Self.outline(in: mask.bounds, scale: from + (to - from) * CGFloat(i) / 24)
-        }
-        mask.path = Self.outline(in: mask.bounds, scale: to)
-        shape.duration = scale.duration
-        shape.timingFunction = scale.timingFunction
-        layer.mask = mask
-        mask.add(shape, forKey: Self.transitionKey)
+    private func animate(_ layer: CALayer, key: String, from: Any, to: Any,
+                         duration: TimeInterval, timing: CAMediaTimingFunction, delay: TimeInterval = 0) {
+        let motion = CABasicAnimation(keyPath: key)
+        motion.fromValue = from
+        motion.toValue = to
+        if delay > 0 { motion.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil) + delay }
+        motion.duration = duration
+        motion.timingFunction = timing
+        // Keep the rendered endpoints until the window has finished fading.
+        motion.fillMode = .both
+        motion.isRemovedOnCompletion = false
+        layer.add(motion, forKey: Self.transitionKey)
     }
 
-    private func transition(opening: Bool, fresh: Bool = false, animated: Bool = true) {
-        let ticket = epoch
-        let layer = surface.layer
-        let live = fresh ? nil : layer?.presentation()
-        let fromScale = fresh ? Self.seed : live?.transform.m11 ?? (opening ? Self.seed : 1)
-        let toScale: CGFloat = opening ? 1 : Self.seed
-        let distance = abs(toScale - fromScale) / (1 - Self.seed)
-        let duration = (opening ? 0.34 : 0.275) * sqrt(distance)
-        let moving = animated && !Motion.reduced && distance > 0.002 && layer != nil
-        let finish = { [weak self] in
-            guard let self, self.epoch == ticket else { return }
-            self.epoch &+= 1
-            self.surface.layer?.mask = nil
-            guard !opening else { return }
-            self.selection.removeFromSuperview()
-            self.window.alphaValue = 0
-            self.window.orderOut(nil)
-            self.surface.layer?.removeAnimation(forKey: Self.transitionKey)
-            self.window.ignoresMouseEvents = false
-        }
-
-        // Fade the readings before they turn into a tiny, illegible copy.
-        let reveal = Animation.timingCurve(0.30, 0, 0.30, 1, duration: duration * 0.43)
-        let hide = Animation.timingCurve(0.52, 0, 0.76, 1, duration: duration * 0.54)
-        withAnimation(moving ? (opening ? reveal : hide) : nil) {
-            viewModel.menuContentVisible = opening
+    private func finishTransition(ticket: Int) {
+        guard ticket == epoch else { return }
+        epoch &+= 1
+        cleanup?.cancel()
+        cleanup = nil
+        if !opened {
+            window.alphaValue = 0
+            window.orderOut(nil)
+            viewModel.menuContentVisible = false
+            window.ignoresMouseEvents = false
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        layer?.mask = nil
-        layer?.removeAnimation(forKey: Self.transitionKey)
+        surface.layer?.mask = nil
+        surface.layer?.removeAnimation(forKey: Self.transitionKey)
+        CATransaction.commit()
+    }
+
+    private func transition(opening: Bool, fresh: Bool = false, animated: Bool = true) {
+        cleanup?.cancel()
+        cleanup = nil
+        let ticket = epoch
+        let layer = surface.layer
+        let bounds = surface.bounds
+        // Sample both presentation layers before replacing either animation.
+        // A second click can arrive even before the first frame has committed.
+        let active = fresh ? nil : layer?.mask as? CAShapeLayer
+        let currentScale = active == nil ? nil : layer?.presentation()?.transform.m11
+        let notYetVisible = !opening && active != nil && window.alphaValue == 0
+        let from = notYetVisible ? Self.seed : (currentScale ?? (opening ? Self.seed : 1))
+        let to: CGFloat = opening ? 1 : Self.seed
+        let fraction = abs(to - from) / (1 - Self.seed)
+        let reduced = Motion.reduced
+        let moving = animated && !reduced && fraction > 0.002 && layer != nil
+        let duration = (opening ? Self.openTime : Self.closeTime) * sqrt(min(1, fraction))
+        let fadeTime = moving ? duration : (reduced && animated ? 0.125 : 0)
+        let finish = { [weak self] in self?.finishTransition(ticket: ticket) }
+
+        // A shared trigger-anchored reveal keeps the type legible. The exit
+        // fades the readings early, leaving only glass near the button.
+        let reveal = Animation.easeInOut(duration: duration * 0.62)
+        let hide = Animation.easeInOut(duration: duration * 0.52)
+        withAnimation(moving ? (opening ? reveal : hide) : nil) {
+            viewModel.menuContentVisible = opening || (reduced && animated)
+        }
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         if fresh { window.alphaValue = 0 }
         if moving, let layer {
-            let pivot = CGPoint(x: originX - layer.position.x, y: surface.bounds.height - layer.position.y)
-            let scale = CABasicAnimation(keyPath: "transform")
-            scale.fromValue = NSValue(caTransform3D: Self.transform(scale: fromScale, pivot: pivot))
-            scale.toValue = NSValue(caTransform3D: Self.transform(scale: toScale, pivot: pivot))
-            scale.duration = duration
-            scale.timingFunction = opening
-                ? CAMediaTimingFunction(controlPoints: 0.19, 0.51, 0.23, 1)
-                : CAMediaTimingFunction(controlPoints: 0.26, 0.10, 0.32, 1)
-            // Hold the final scale until AppKit has ordered the window out.
-            scale.fillMode = .forwards
-            scale.isRemovedOnCompletion = opening
-            animateOutline(on: layer, from: fromScale, to: toScale, along: scale)
-            layer.add(scale, forKey: Self.transitionKey)
+            let pivot = CGPoint(x: originX - layer.position.x, y: bounds.maxY - layer.position.y)
+            let contour = active ?? CAShapeLayer()
+            let startPath = contour.presentation()?.path ?? contour.path ?? Self.outline(in: bounds, expanded: !opening)
+            let endPath = Self.outline(in: bounds, expanded: opening)
+            let timing = opening ? Motion.unfold : Motion.fold
+            contour.frame = bounds
+            contour.path = startPath
+            if active == nil { layer.mask = contour }
+            // Don't clip the title during dismissal. If we reverse near the
+            // item the fold has already started, so continue it immediately.
+            let delay = opening ? 0 : duration * 0.40 * max(0, (from - 0.4) / 0.6)
+            animate(contour, key: "path", from: startPath, to: endPath,
+                    duration: opening ? duration * 0.34 : duration - delay,
+                    timing: Motion.blend, delay: delay)
+            animate(layer, key: "transform",
+                    from: NSValue(caTransform3D: Self.transform(scale: from, pivot: pivot)),
+                    to: NSValue(caTransform3D: Self.transform(scale: to, pivot: pivot)),
+                    duration: duration, timing: timing)
         }
         if fresh {
             window.orderFrontRegardless()
             window.invalidateShadow()
         }
         CATransaction.commit()
-        // The system shadow and the Liquid Glass backdrop are window-server
-        // effects. Fading only the SwiftUI layer can leave their outline behind.
+
+        // Fade at the window level so the native shadow never trails the material.
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = moving ? duration : 0
-            context.timingFunction = opening
-                ? CAMediaTimingFunction(controlPoints: 0.05, 1, 0.22, 1)
-                : CAMediaTimingFunction(controlPoints: 0.52, 0, 0.72, 0.94)
+            context.duration = fadeTime
+            context.timingFunction = opening ? Motion.unfold : Motion.blend
             window.animator().alphaValue = opening ? 1 : 0
-            selection.animator().alphaValue = opening ? 1 : 0
         } completionHandler: {
             finish()
         }
-        // A nested AppKit animation group can delay its completion callback even
-        // after alpha reaches zero. Bound the lifetime of the transparent panel.
-        if !opening {
-            if moving {
-                DispatchQueue.main.asyncAfter(deadline: .now() + duration + 0.035, execute: finish)
-            } else {
-                finish()
-            }
+        // The completion callback can wait on an enclosing AppKit transaction.
+        if fadeTime == 0 {
+            finish()
+        } else if ticket == epoch {
+            let task = DispatchWorkItem { finish() }
+            cleanup = task
+            DispatchQueue.main.asyncAfter(deadline: .now() + fadeTime + 0.035, execute: task)
         }
     }
 }

@@ -5,7 +5,7 @@
 # Codex Context Viewer
 
 **A native macOS floating HUD & menu bar telemetry companion for ChatGPT / Codex.**<br/>
-Track context occupancy, cache hit rate, 5-hour & weekly remaining quotas, and per-request token usage — right beside your window, completely offline.
+Track context occupancy, cache hit rate, 5-hour & weekly remaining quotas, and per-request token usage — right beside your window, offline by default.
 
 <p>
   <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="https://lemon-mmz.github.io/CodexContextViewer/">✨ Live Interactive Demo</a>
@@ -15,7 +15,7 @@ Track context occupancy, cache hit rate, 5-hour & weekly remaining quotas, and p
   <img src="https://img.shields.io/badge/macOS-14%2B-0A0E17?style=flat-square&logo=apple&logoColor=white" alt="macOS 14+" />
   <img src="https://img.shields.io/badge/Swift-Native%20SwiftUI%20%2B%20AppKit-F05138?style=flat-square&logo=swift&logoColor=white" alt="Native SwiftUI + AppKit" />
   <img src="https://img.shields.io/badge/Dependencies-Zero-10B981?style=flat-square" alt="Zero Dependencies" />
-  <img src="https://img.shields.io/badge/Network-100%25%20Offline-3B82F6?style=flat-square" alt="100% Offline" />
+  <img src="https://img.shields.io/badge/Network-Offline%20by%20default-3B82F6?style=flat-square" alt="Offline by default" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-8B7BF7?style=flat-square" alt="License: GPL-3.0" /></a>
 </p>
 
@@ -45,7 +45,7 @@ Track context occupancy, cache hit rate, 5-hour & weekly remaining quotas, and p
 
 Working in long Codex sessions means constantly guessing when context compaction will hit, whether prompt caching is actually saving tokens, or how close you are to the 5-hour and weekly rate limits.
 
-**Codex Context Viewer** attaches a featherweight, display-synced floating strip directly to your ChatGPT / Codex window — built in pure SwiftUI & AppKit with zero third-party frameworks, zero network calls, and zero modification to the ChatGPT app bundle.
+**Codex Context Viewer** attaches a featherweight, display-synced floating strip directly to your ChatGPT / Codex window — built in pure SwiftUI & AppKit with zero third-party frameworks and zero modification to the ChatGPT app bundle.
 
 ### Three Adaptive Views
 
@@ -63,17 +63,17 @@ Working in long Codex sessions means constantly guessing when context compaction
 - **Per-Request & 7-Day Charts** — Inspect the last 24 requests in **Fresh** (uncached input + output) or **Total** mode, or switch to **7 days**; hover any bar for exact token counts, cache hit rate, and context delta.
 - **Smart Session Matching & Locking** — Automatically follows the active window title (with desktop log and recent-session fallbacks), or click the session title to lock onto any thread.
 - **Native Bilingual Support** — Automatically adapts to macOS per-app language preferences (`English` / `简体中文`).
-- **100% Local & Read-Only** — Reads only local `~/.codex` session records and desktop logs. Never touches credentials, never alters the ChatGPT binary, and never sends a single byte over the network.
+- **Offline by default** — Session analysis stays local. Right-click the strip or menu bar icon and enable “Sync limits online via Codex” to get fresh limits before sending a message.
 
 ---
 
 ## Quick Start
 
-[Download v1.7.2 for Mac](https://github.com/Lemon-MMz/CodexContextViewer/releases/download/v1.7.2/CodexContextViewer-1.7.2-universal.zip) · [SHA-256 checksum](https://github.com/Lemon-MMz/CodexContextViewer/releases/download/v1.7.2/SHA256SUMS.txt)
+[Download v1.10.0 for Mac](https://github.com/Lemon-MMz/CodexContextViewer/releases/download/v1.10.0/CodexContextViewer-1.10.0-universal.zip) · [SHA-256 checksum](https://github.com/Lemon-MMz/CodexContextViewer/releases/download/v1.10.0/SHA256SUMS.txt)
 
 The universal ZIP includes Apple silicon and Intel builds for macOS 14+. Unzip and drag the app to Applications. The app has an ad-hoc signature and no Apple notarization. macOS may block it. You can also build from source below.
 
-The menu bar panel and floating window can stay open together and remember separate chart choices. Both layouts below are available in the 1.8.0 source build. The v1.7.2 download above keeps the earlier layout.
+The menu bar panel and floating window can stay open together and remember separate chart choices. Both layouts are included in the final release.
 
 ### Source build requirements
 - **macOS 14.0 (Sonoma)** or later (tested on Apple Silicon)
@@ -117,8 +117,8 @@ open "build/Codex Context Viewer.app"
 You can review the data handling in the Swift source.
 
 - **Read-only local access**: Inspects `state_N.sqlite`, session JSONL files under `~/.codex` (or `$CODEX_HOME`), and `~/Library/Logs/com.openai.codex`.
-- **Zero network activity**: Contains no networking code and never transmits telemetry, prompts, or usage statistics.
-- **No credential access**: Never reads `auth.json`, cookies, or login tokens.
+- **Optional online sync** uses the Codex CLI bundled in /Applications/ChatGPT.app to request `account/rateLimits/read`. The request includes no conversation content, titles, thread IDs or local usage statistics. Turn it off for offline operation.
+- **Authentication** is handled by the Codex CLI. The viewer does not read `auth.json`, cookies or login tokens.
 - **Minimal system hooks**: Listens for left-mouse drag events only while following a foreground window, and optionally observes Accessibility window notifications when granted. No screen recording, no keystroke logging, and no saved cursor history.
 - **Local preferences only**: Strip position, display preferences, and locked session IDs are stored solely in your local `UserDefaults`.
 
@@ -134,7 +134,7 @@ You can review the data handling in the Swift source.
   - **Fresh**: Uncached input tokens + output tokens (shows `—` if valid cache metrics are unavailable).
   - **Total**: All input tokens (including cached) + output tokens.
 - **Cache hit rate**: `cached_input_tokens / input_tokens` per request (a single assistant reply may span multiple underlying requests).
-- **5 hr & Week quotas**: Remaining percentage parsed from the latest valid local Codex rate-limit snapshot matching 300-minute and 10,080-minute windows. After a reset timestamp passes, the gauge waits for a fresh snapshot.
+- **5 hr & Week quotas**: The latest reading wins separately for each 300-minute and 10,080-minute window. Online sync checks readings older than 45 seconds on activation, wake or menu panel open. While visible, expired, missing or five-minute-old readings also trigger a check. Failures back off and expired values show a dash. Hover for timestamps or right-click for “Refresh limits now”.
 - **7 days**: Local-calendar daily totals of unarchived primary sessions (including cached input). Missing history, forks, archived threads, or missing `zstd` can affect totals — do not use as a billing invoice.
 
 </details>

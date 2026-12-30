@@ -11,8 +11,25 @@ class FloatPanel: NSPanel {
     var reattach: () -> Void = {}
     private var lastReattachTap: (time: TimeInterval, location: CGPoint)?
     private var secondPress = false
+    var collapseTitle: () -> Void = {}
+    private var pendingTitle: DispatchWorkItem?
+    private var doubleInterval: TimeInterval { max(NSEvent.doubleClickInterval, 0.35) }
+
+    // Only a detached title has a competing double-click. The normal path
+    // (including the chevron, strip, and accessibility actions) stays immediate.
+    private func scheduleTitleClick(_ timestamp: TimeInterval) {
+        let action = DispatchWorkItem { [weak self] in
+            guard let self, self.lastReattachTap?.time == timestamp, !self.tracking else { return }
+            self.pendingTitle = nil
+            self.collapseTitle()
+        }
+        pendingTitle = action
+        DispatchQueue.main.asyncAfter(deadline: .now() + doubleInterval, execute: action)
+    }
 
     func cancelPendingClick() {
+        pendingTitle?.cancel()
+        pendingTitle = nil
         lastReattachTap = nil
         secondPress = false
     }
@@ -31,18 +48,19 @@ class FloatPanel: NSPanel {
 
     // Hold the press until a drag is distinguishable from a click. A button
     // never sees a mouse-down when the user moves the panel over it.
-    // All single clicks are delivered immediately (0 ms delay); double-click
-    // reattachment only runs on non-button zones (expanded title bar & card body)
-    // using the full native macOS doubleClickInterval.
+    // The title and non-button body accept double-clicks only when detached.
+    // A second press always cancels any outstanding single-click action.
     override func sendEvent(_ event: NSEvent) {
         if event.type == .leftMouseDown || event.type == .rightMouseDown {
             prepareForInput()
         }
         switch event.type {
         case .leftMouseDown:
+            pendingTitle?.cancel()
+            pendingTitle = nil
             let location = convertPoint(toScreen: event.locationInWindow)
             let eligible = canDoubleClickReattach(event.locationInWindow)
-            let interval = max(NSEvent.doubleClickInterval, 0.35)
+            let interval = doubleInterval
             let isDouble =
                 eligible
                 && (lastReattachTap.map { first in
@@ -89,6 +107,13 @@ class FloatPanel: NSPanel {
             } else {
                 if canDoubleClickReattach(event.locationInWindow) {
                     lastReattachTap = (event.timestamp, start)
+                    // Never queue this first mouse-up in SwiftUI. A second press
+                    // may reattach or start a drag before SwiftUI consumes it.
+                    let fromTop = frame.height - event.locationInWindow.y - glassPad
+                    if (7...42).contains(fromTop) {
+                        scheduleTitleClick(event.timestamp)
+                        return
+                    }
                 } else {
                     lastReattachTap = nil
                 }
@@ -109,8 +134,8 @@ final class App: NSObject, NSApplicationDelegate {
         contentRect: NSRect(x: 0, y: 0, width: 380, height: 38),
         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     // Window tests drive hover explicitly, independent of the desktop pointer.
-    lazy var host = NSHostingView(rootView: Viewer(model: model, tracksPointer: !testing))
-    lazy var surface = PanelSurface(host)
+    lazy var surface = PanelSurface(NSHostingView(rootView: Viewer(model: model, tracksPointer: !testing)))
+    var host: NSHostingView<Viewer> { surface.host }
     var revealID = 0
     var pin = prefs.string(forKey: "pin") ?? ""
     var hidden = prefs.bool(forKey: "hidden"), always = prefs.bool(forKey: "always")
@@ -121,6 +146,10 @@ final class App: NSObject, NSApplicationDelegate {
     var didCheckLegacyPoint = false
     var win: CGRect?, point: CGPoint?, fraction: CGPoint?, layoutSize: CGSize?
     var busy = false, pendingRead = false, generation = 0, lastDraw = Date.distantPast
+    var quotaSync = QuotaSync()
+    var quotaOpening = true, quotaManual = false
+    var quotaResetTimer: Timer?
+    var automaticQuotas: Bool { prefs.bool(forKey: "automaticQuotas") }
     var counters = [String: Int]()
     let profile = ProcessInfo.processInfo.arguments.contains("--profile")
     func count(_ name: String) { if profile { counters[name, default: 0] += 1 } }
@@ -161,6 +190,10 @@ final class App: NSObject, NSApplicationDelegate {
             if !self.testing { prefs.set(mode.rawValue, forKey: "usageChart") }
         }
         model.toggle = { [weak self] in self?.toggle() }
+        panel.collapseTitle = { [weak self] in
+            guard let self, !self.model.compact, !self.hidden else { return }
+            self.toggle()
+        }
         model.options = { [weak self] in self?.menu(false) }
         model.pick = { [weak self] in self?.menu(true) }
         model.hide = { [weak self] in self?.setHide(true) }
@@ -252,11 +285,7 @@ final class App: NSObject, NSApplicationDelegate {
         b.imagePosition = .imageLeading
         b.title = modes[min(3, max(0, prefs.integer(forKey: "barMode")))]
         b.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-        b.toolTip =
-            "Codex · " + (r.chat?.title ?? L("等待会话", "Waiting for a session")) + L("\n上下文 ", "\nContext ")
-            + context + L("   缓存命中 ", "   Cache hits ") + cache + L("\n5 小时剩余 ", "\n5h left ") + h
-            + L("   本周剩余 ", "   Weekly left ") + w
-            + L("\n左击展开或收起，右击设置", "\nClick to toggle · Right-click for settings")
+        b.toolTip = nil
     }
     func canDoubleClickReattach(at pt: CGPoint) -> Bool {
         guard !model.compact, point != nil || fraction != nil else { return false }
@@ -343,7 +372,8 @@ final class App: NSObject, NSApplicationDelegate {
     func changeShape(_ update: () -> Void) {
         panel.cancelPendingClick()
         surface.settle()
-        let before = surface.snapshot()
+        let wasCard = !model.compact
+        let before = wasCard ? nil : surface.snapshot()
         update()
         if !testing {
             prefs.set(model.shortened, forKey: "shortStrip")
@@ -358,10 +388,12 @@ final class App: NSObject, NSApplicationDelegate {
             }
         }
         layoutSize = nil
+        if wasCard && model.compact { surface.stageCardExit() }
         // Resolve the new content and its containing panel in the same display
         // transaction. Deferring to a later run loop exposes a wrong-sized frame.
         host.layoutSubtreeIfNeeded()
         position(outgoing: before)
+        if !surface.transitioning { surface.discardCard() }
         if !testing { scheduleData(after: 0.02) }
     }
     func showCard() {
@@ -387,10 +419,7 @@ final class App: NSObject, NSApplicationDelegate {
     }
     @objc func status() {
         if NSApp.currentEvent?.type == .rightMouseDown {
-            statusPanel.close()
-            bar.button?.highlight(true)
-            defer { bar.button?.highlight(false) }
-            menu(false, fromBar: true)
+            statusPanel.withBarMenu { menu(false, fromBar: true) }
         } else {
             statusPanel.toggle()
         }
@@ -448,6 +477,11 @@ final class App: NSObject, NSApplicationDelegate {
                 item.state = model.shortGroup == group ? .on : .off
             }
             add(L("切换或锁定会话…", "Choose or pin a session…"), "pick")
+            add(L("通过 Codex 联网同步额度", "Sync limits online via Codex"), "quota.auto", automaticQuotas)
+            if automaticQuotas {
+                add(L("立即刷新额度", "Refresh limits now"), "quota.refresh")
+                m.items.last?.isEnabled = quotaSync.started == nil
+            }
             add(L("在其他应用上方也显示", "Show over other apps"), "always", always)
             add(L("恢复贴靠窗口", "Reattach to window"), "reset")
             m.addItem(.separator())
@@ -479,6 +513,13 @@ final class App: NSObject, NSApplicationDelegate {
         guard let id = item.representedObject as? String else { return }
         switch id {
         case "hide": if hidden { showCard() } else { setHide(true) }
+        case "quota.auto":
+            let enabled = !automaticQuotas
+            prefs.set(enabled, forKey: "automaticQuotas")
+            quotaSync = QuotaSync()
+            quotaManual = enabled
+        case "quota.refresh":
+            quotaManual = true
         case "always":
             always.toggle()
             prefs.set(always, forKey: "always")
@@ -536,18 +577,27 @@ if CommandLine.arguments.contains("--test") {
             pct(data.current?.occupancy, dec: true), pct(data.current?.rate, dec: true),
             pct(data.limits[300]?.remaining), pct(data.limits[10080]?.remaining))
         let full = fullPercentageFixture()
+        var reference = data
+        let now = Date()
+        reference.samples.append(Sample(at: now, input: 421700, cached: 421300, output: 100,
+                                        context: 421800, window: 475000, cumulative: 5000000))
+        reference.limits[300] = Quota(used: 16, reset: now.addingTimeInterval(16140), at: now)
+        reference.limits[10080] = Quota(used: 18, reset: now.addingTimeInterval(579600), at: now)
+        reference.days = [2900000, 900000, 1200000, 12300000, 10200000, 6800000, 12156561]
+        reference.dailyOutput = [2000, 700, 900, 9000, 8300, 5300, 8300]
         for layout in PanelLayout.allCases {
             model.layout = layout
-            let prefix = layout == .instrument ? "dial-" : ""
+            let prefix = layout == .braun ? "braun-" : ""
             for name in [
-                "panel", "total", "days", "panel-100", "empty", "strip", "short-session", "short-quotas",
+                "panel", "total", "days", "reference", "panel-100", "empty", "strip", "short-session", "short-quotas",
                 "strip-100", "short-session-100", "short-quotas-100",
             ] {
                 model.report = name.hasSuffix("-100") ? full : (name == "empty" ? Report() : data)
+                if name == "reference" { model.report = reference }
                 model.compact = name.contains("short") || name.hasPrefix("strip")
                 model.shortened = name.contains("short")
                 model.shortGroup = name.hasPrefix("short-quotas") ? .quotas : .session
-                model.chart = UsageMode(rawValue: name) ?? .fresh
+                model.chart = name == "reference" ? .days : (UsageMode(rawValue: name) ?? .fresh)
                 if name.hasSuffix("-100") {
                     let viewer = Viewer(model: model)
                     let sizes = [9.0, 62.0, 99.9, 100.0].map { value in

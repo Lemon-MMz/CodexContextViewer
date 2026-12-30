@@ -5,7 +5,7 @@
 # Codex Context Viewer
 
 **专为 macOS 打造的 ChatGPT / Codex 原生悬浮用量监测工具**<br/>
-紧贴窗口实时查看上下文占用、缓存命中率、5 小时 / 每周剩余额度与单次请求 Token 趋势——纯本地只读、零依赖、完全离线。
+紧贴窗口实时查看上下文占用、缓存命中率、5 小时 / 每周剩余额度与单次请求 Token 趋势——默认离线，支持通过 Codex 联网同步额度。
 
 <p>
   <a href="README.md">English</a> · <strong>简体中文</strong> · <a href="https://lemon-mmz.github.io/CodexContextViewer/">✨ 在线交互演示</a>
@@ -15,7 +15,7 @@
   <img src="https://img.shields.io/badge/macOS-14%2B-0A0E17?style=flat-square&logo=apple&logoColor=white" alt="macOS 14+" />
   <img src="https://img.shields.io/badge/Swift-原生%20SwiftUI%20%2B%20AppKit-F05138?style=flat-square&logo=swift&logoColor=white" alt="原生 SwiftUI + AppKit" />
   <img src="https://img.shields.io/badge/第三方依赖-0-10B981?style=flat-square" alt="零依赖" />
-  <img src="https://img.shields.io/badge/联网行为-完全离线-3B82F6?style=flat-square" alt="完全离线" />
+  <img src="https://img.shields.io/badge/联网行为-默认离线-3B82F6?style=flat-square" alt="默认离线" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/开源协议-GPL--3.0-8B7BF7?style=flat-square" alt="GPL-3.0 协议" /></a>
 </p>
 
@@ -45,7 +45,7 @@
 
 在长对话里深度使用 Codex 时，常常会遇到几个痛点：不知道上下文什么时候快满、看不出缓存到底省了多少 Token、也不清楚 5 小时和每周额度还剩多少。
 
-**Codex Context Viewer** 采用纯原生 SwiftUI 与 AppKit 编写，独立运行、不修改 ChatGPT 安装包、不发送任何网络请求，在窗口旁提供一条如系统原生组件般顺滑的悬浮用量条。
+**Codex Context Viewer** 采用纯原生 SwiftUI 与 AppKit 编写，独立运行、不修改 ChatGPT 安装包、在窗口旁提供一条如系统原生组件般顺滑的悬浮用量条。
 
 ### 三种自适应视图
 
@@ -63,17 +63,17 @@
 - **多维度 Token 图表** — 支持切换 **「新增用量」**（未命中缓存输入 + 输出）、**「请求总量」**（最近 24 次请求）与 **「近 7 天」**，鼠标悬停图表或额度条即可查看精确数值与重置时间。
 - **智能会话匹配与锁定** — 自动根据前台窗口标题匹配对应会话（不可用时依次回退至桌面日志与最近活跃主会话），也可点击会话名手动锁定。
 - **中英双语自适应** — 自动跟随 macOS 应用语言偏好切换中文 / 英文界面。
-- **100% 本地只读、隐私透明** — 仅只读访问本机 `~/.codex` 与桌面日志，绝不触碰登录凭据，绝不向网络发送任何数据。
+- **默认离线** — 会话分析只读本机记录。右击浮条或菜单栏图标，勾选「通过 Codex 联网同步额度」可在发消息前更新额度。
 
 ---
 
 ## 快速开始
 
-[下载 v1.7.2 通用版 ZIP](https://github.com/Lemon-MMz/CodexContextViewer/releases/download/v1.7.2/CodexContextViewer-1.7.2-universal.zip) · [SHA-256 校验值](https://github.com/Lemon-MMz/CodexContextViewer/releases/download/v1.7.2/SHA256SUMS.txt)
+[下载 v1.10.0 通用版 ZIP](https://github.com/Lemon-MMz/CodexContextViewer/releases/download/v1.10.0/CodexContextViewer-1.10.0-universal.zip) · [SHA-256 校验值](https://github.com/Lemon-MMz/CodexContextViewer/releases/download/v1.10.0/SHA256SUMS.txt)
 
 支持 macOS 14 及以上版本，包含 Apple 芯片和 Intel 两种架构。解压后将应用拖入「应用程序」。安装包使用临时签名，未经 Apple 公证，系统可能阻止打开。也可以按下文自行编译。
 
-菜单栏面板和悬浮窗可以同时显示，各自记住上次选中的图表。下方的双布局功能已加入 1.8.0 源码，以上 v1.7.2 安装包仍使用原有布局。
+菜单栏面板和悬浮窗可以同时显示，各自记住上次选中的图表。最终版安装包已包含下方两种布局。
 
 ### 从源码构建所需环境
 - **macOS 14.0 (Sonoma)** 或以上版本（已在 Apple Silicon 上测试通过）
@@ -117,8 +117,8 @@ open "build/Codex Context Viewer.app"
 可在 Swift 源码中核对以下数据处理方式。
 
 - **只读本地数据**：仅只读访问 `~/.codex`（或环境变量 `CODEX_HOME`）下的 `state_N.sqlite`、会话文件及 `~/Library/Logs/com.openai.codex` 桌面日志。
-- **完全不联网**：不含任何网络请求代码，不会上传任何对话内容、标题或统计数据。
-- **不读取登录凭据**：绝不访问 `auth.json`、Cookie 或任何账号密钥。
+- **可选联网同步**：开启后，调用 /Applications/ChatGPT.app 内置的 Codex CLI，通过 `account/rateLimits/read` 查询额度。查询不带对话内容、标题、会话 ID 或本地统计。关闭后恢复离线模式。
+- **登录凭据**由 Codex CLI 自行管理。悬浮窗不读取 `auth.json`、Cookie 或登录令牌。
 - **最小系统权限**：前台跟随时仅监听鼠标左键按下/拖动/松开事件；若已授予辅助功能权限，则订阅目标应用的窗口变化通知。无需录制屏幕，不记录键盘输入或鼠标轨迹。
 - **配置仅存本机**：显示偏好、浮条偏移位置和锁定会话 ID 仅保存在本机 `UserDefaults`。
 
@@ -134,7 +134,7 @@ open "build/Codex Context Viewer.app"
   - **新增用量**：仅计未命中缓存的输入 + 本次输出（缺少有效缓存记录时显示 `—`）。
   - **请求总量**：计入全部输入（含缓存输入）与输出。
 - **缓存命中率**：单次请求的 `cached_input_tokens / input_tokens`（一条回复可能包含多次底层请求）。
-- **5 小时与周额度**：从本地 Codex 记录中分别按 300 分钟与 10,080 分钟窗口选取最新有效回传的剩余百分比；超过重置时间后等待新数据刷新。
+- **5 小时与周额度**：按 300 分钟和 10,080 分钟分别取最新读数。开启联网同步后，回到前台、唤醒或打开菜单栏面板时，超过 45 秒的读数会触发查询。显示期间遇到到期、缺失或超过 5 分钟未更新也会查询。失败时延迟重试，过期读数显示为「—」。悬停查看更新时间，右击可选「立即刷新额度」。
 - **近 7 天统计**：按本地自然日统计未归档主会话的输入与输出总量（含重复缓存）。历史丢失、分叉、归档或缺少 `zstd` 会影响统计结果，请勿作为账单依据。
 
 </details>

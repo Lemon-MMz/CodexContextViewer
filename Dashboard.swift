@@ -59,223 +59,6 @@ struct OverviewMetrics: View {
     }
 }
 
-private struct DialTicks: Shape {
-    func path(in rect: CGRect) -> Path {
-        var result = Path()
-        let radius = min(rect.width, rect.height) / 2
-        for tick in 0..<60 {
-            let angle = CGFloat(tick) * .pi / 30
-            func point(_ r: CGFloat) -> CGPoint {
-                CGPoint(x: rect.midX + cos(angle) * r, y: rect.midY + sin(angle) * r)
-            }
-            result.move(to: point(radius - (tick.isMultiple(of: 5) ? 5 : 3)))
-            result.addLine(to: point(radius))
-        }
-        return result
-    }
-}
-
-private struct Dial: View {
-    let occupancy: Double?
-    private let ink = PanelInk()
-
-    var body: some View {
-        let style = MeterStyle.context(occupancy)
-        ZStack {
-            DialTicks().stroke(ink.note.opacity(0.54), lineWidth: 1)
-            Circle().stroke(Color.primary.opacity(0.095), lineWidth: 9).padding(11)
-            Circle().trim(from: 0, to: min(1, max(0, (occupancy ?? 0) / 100)))
-                .stroke(ink.gradient(style), style: StrokeStyle(lineWidth: 9, lineCap: .round))
-                .rotationEffect(.degrees(-90)).padding(11)
-            VStack(spacing: 3) {
-                Text(L("上下文占用", "Context used")).font(.system(size: 12)).foregroundStyle(ink.label)
-                Text(percentLabel(occupancy))
-                    .font(.system(size: 26, weight: .semibold, design: .rounded))
-                    .monospacedDigit().foregroundStyle(ink.value)
-                    .lineLimit(1).minimumScaleFactor(0.78)
-            }
-            .frame(width: 99)
-        }
-        .frame(width: 134, height: 134)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-private struct Segments: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        let step = (rect.width + 1.5) / 20
-        for n in 0..<20 {
-            path.addRect(CGRect(x: CGFloat(n) * step, y: 0, width: max(0, step - 1.5), height: rect.height))
-        }
-        return path
-    }
-}
-
-private struct SegmentedQuota: View {
-    let quota: Quota?
-    let weekly: Bool
-    private let ink = PanelInk()
-
-    var body: some View {
-        let value = quota?.remaining
-        let style = MeterStyle.quota(value, weekly: weekly)
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 3) {
-                Text(weekly ? L("每周剩余", "Week left") : L("5 小时剩余", "5 hr left"))
-                    .font(.system(size: 12, weight: .medium)).foregroundStyle(ink.label)
-                Spacer(minLength: 0)
-                Text(pct(value)).font(.system(size: 18, weight: .semibold, design: .rounded))
-                    .monospacedDigit().foregroundStyle(ink.gradient(style, text: true))
-            }
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Color.primary.opacity(0.10)
-                    ink.gradient(style).frame(width: proxy.size.width * min(1, max(0, (value ?? 0) / 100)))
-                }
-                .mask(Segments())
-                .clipShape(RoundedRectangle(cornerRadius: 2))
-            }.frame(height: 9)
-            Text(resetText(quota)).font(.system(size: 11.5)).foregroundStyle(ink.note)
-        }
-        .lineLimit(1).minimumScaleFactor(0.8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .help(
-            L("重置时间  ", "Resets  ") + dateText(quota?.reset) + L("\n数据回传  ", "\nUpdated  ")
-                + dateText(quota?.at))
-    }
-}
-
-struct InstrumentMetrics: View {
-    let sample: Sample?
-    let hourly: Quota?
-    let weekly: Quota?
-    private let ink = PanelInk()
-
-    static func remaining(_ sample: Sample?) -> Int? {
-        guard let sample, sample.window > 0, sample.context >= 0 else { return nil }
-        return max(0, sample.window - sample.context)
-    }
-
-    private var details: some View {
-        let available = Self.remaining(sample)
-        return VStack(alignment: .leading, spacing: 4) {
-            Text(L("剩余容量", "Available"))
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(available.map(units) ?? "—")
-                    .font(.system(size: 23, weight: .semibold, design: .rounded))
-                    .foregroundStyle(ink.value)
-                Text("tokens").font(.system(size: 11))
-            }
-            Text(
-                sample.map { units($0.context) + " / " + ($0.window > 0 ? units($0.window) : "—") } ?? "— / —"
-            )
-            .font(.system(size: 11.5)).foregroundStyle(ink.note)
-            Divider().padding(.vertical, 4)
-            Label(L("缓存命中", "Cache hit"), systemImage: "bolt.fill")
-            Text(percentLabel(sample?.rate))
-                .font(.system(size: 22, weight: .semibold, design: .rounded))
-                .foregroundStyle(ink.gradient(sample?.rate == nil ? .unavailable : .session, text: true))
-                .help(
-                    sample.map {
-                        ($0.rate == nil ? "—" : $0.cached.formatted()) + " / " + $0.input.formatted()
-                    } ?? "—")
-        }
-        .font(.system(size: 12, weight: .medium)).foregroundStyle(ink.label)
-        .lineLimit(1).minimumScaleFactor(0.8)
-        .frame(width: 134, alignment: .leading)
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 22) {
-                Dial(occupancy: sample?.occupancy)
-                details
-            }.frame(height: 158)
-            HStack(spacing: 22) {
-                SegmentedQuota(quota: hourly, weekly: false)
-                SegmentedQuota(quota: weekly, weekly: true)
-            }
-            .frame(height: 108)
-            .overlay(alignment: .top) { Divider() }
-            .overlay(alignment: .bottom) { Divider() }
-        }
-        .padding(.horizontal, 7)
-    }
-}
-
-// Each run ends at an unknown value. Never draw through missing telemetry.
-struct UsageCurve: View {
-    let bars: [UsageBar?]
-    let selected: Int
-    let daily: Bool
-    private let ink = PanelInk()
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        let peak = CGFloat(max(1, bars.compactMap { $0?.total }.max() ?? 0))
-        let color = ink.input
-        let surface = Color(rgb: scheme == .dark ? 0x182c48 : 0xe1efff)
-        Canvas { context, size in
-            let step = size.width / CGFloat(max(bars.count, 1))
-            let bottom = size.height - 4
-            var line = Path()
-            var area = Path()
-            var dots = Path()
-            var focus = Path()
-            var previous: CGPoint?
-            var first: CGFloat = 0
-            func finish() {
-                guard let previous else { return }
-                area.addLine(to: CGPoint(x: previous.x, y: bottom))
-                area.addLine(to: CGPoint(x: first, y: bottom))
-                area.closeSubpath()
-            }
-            for (index, bar) in bars.enumerated() {
-                guard let bar else {
-                    finish()
-                    previous = nil
-                    continue
-                }
-                let point = CGPoint(
-                    x: (CGFloat(index) + 0.5) * step,
-                    y: bottom - (bottom - 4) * CGFloat(bar.total) / peak)
-                if let last = previous {
-                    let mid = (point.x + last.x) / 2
-                    let c1 = CGPoint(x: mid, y: last.y)
-                    let c2 = CGPoint(x: mid, y: point.y)
-                    line.addCurve(to: point, control1: c1, control2: c2)
-                    area.addCurve(to: point, control1: c1, control2: c2)
-                } else {
-                    first = point.x
-                    line.move(to: point)
-                    area.move(to: point)
-                }
-                if index == selected {
-                    focus.addEllipse(in: CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8))
-                } else if daily || previous == nil || index == bars.count - 1 || bars[index + 1] == nil {
-                    dots.addEllipse(in: CGRect(x: point.x - 2.5, y: point.y - 2.5, width: 5, height: 5))
-                }
-                previous = point
-            }
-            finish()
-            context.fill(
-                area,
-                with: .linearGradient(
-                    Gradient(colors: [color.opacity(0.32), color.opacity(0.015)]),
-                    startPoint: .zero, endPoint: CGPoint(x: 0, y: bottom)))
-            context.stroke(line, with: .color(color), lineWidth: 2.2)
-            context.fill(dots, with: .color(surface))
-            context.stroke(dots, with: .color(color), lineWidth: 1.5)
-            context.fill(focus, with: .color(color))
-            context.stroke(focus, with: .color(surface), lineWidth: 1.8)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(L("用量趋势", "Usage trend"))
-        .accessibilityValue(bars.map { $0?.total.formatted() ?? "—" }.joined(separator: ", "))
-    }
-}
-
 struct StripItem: View {
     let label: String
     let val: Double?
@@ -299,5 +82,101 @@ struct StripItem: View {
                 .minimumScaleFactor(0.85)
                 .frame(width: 36, alignment: .leading)
         }
+    }
+}
+
+struct LimitScale: View {
+    let remaining: Double?
+    let style: MeterStyle
+    @Environment(\.panelLayout) private var layout
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    private let ink = PanelInk()
+
+    private var fill: Color {
+        guard style == .capacity else { return ink.colors(style)[0] }
+        if layout == .braun || contrast == .increased { return ink.value }
+        return Color(rgb: scheme == .dark ? 0x88bfa3 : 0x39795b)
+    }
+
+    var body: some View {
+        Canvas { context, size in
+            let width = size.width
+            let mid = size.height / 2
+            let end = width * min(1, max(0, (remaining ?? 0) / 100))
+            let color = fill
+            let track = Path(CGRect(x: 0, y: mid - 1.5, width: width, height: 3))
+            if layout == .braun {
+                context.fill(track, with: .color(ink.note.opacity(0.17)))
+                context.fill(Path(CGRect(x: 0, y: mid - 1.5, width: end, height: 3)), with: .color(color))
+                context.fill(Path(CGRect(x: width / 2, y: mid - 2, width: 1, height: 4)), with: .color(ink.paper))
+            } else {
+                let rail = CGRect(x: 0, y: mid - 2.5, width: width, height: 5)
+                context.fill(Path(roundedRect: rail, cornerRadius: 2.5), with: .color(ink.note.opacity(0.18)))
+                if end > 0 {
+                    let bar = CGRect(x: 0, y: rail.minY, width: end, height: rail.height)
+                    context.fill(Path(roundedRect: bar, cornerRadius: min(2.5, end / 2)), with: .color(color))
+                }
+            }
+        }.frame(height: layout == .braun ? 4 : 8).accessibilityHidden(true)
+    }
+}
+
+struct BraunMetrics: View {
+    let sample: Sample?
+    private let ink = PanelInk()
+    private var occupancy: Double? { sample?.occupancy }
+
+    private func figure(_ value: Double?, size: CGFloat) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 1) {
+            Text(percentLabel(value).replacingOccurrences(of: "%", with: ""))
+                .font(.system(size: size, weight: size > 30 ? .light : .regular))
+                .tracking(-size * 0.045)
+            if value != nil { Text("%").font(.system(size: size * 0.49)).foregroundStyle(ink.note) }
+        }.accessibilityElement(children: .ignore).accessibilityLabel(percentLabel(value))
+    }
+
+    var body: some View {
+        VStack(spacing: 9) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(L("上下文占用", "Context")).foregroundStyle(ink.note)
+                        if let occupancy, occupancy >= 80 {
+                            Text(occupancy >= 90 ? L("● 占用过高", "● Critical") : L("● 临近压缩", "● High"))
+                                .foregroundStyle(occupancy >= 90 ? ink.colors(.critical, text: true)[0] : ink.signalText)
+                        }
+                    }
+                    figure(occupancy, size: 45)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                Divider().frame(height: 60)
+                VStack(alignment: .trailing, spacing: 4) {
+                    Text(L("缓存命中", "Cache hit")).foregroundStyle(ink.note)
+                    figure(sample?.rate, size: 22)
+                    Text(sample.map { ($0.rate == nil ? "—" : units($0.cached)) + " / " + units($0.input) } ?? "—")
+                        .font(.system(size: 10, design: .monospaced)).foregroundStyle(ink.note)
+                }.frame(width: 103, alignment: .trailing)
+            }
+            GeometryReader { g in
+                let width = g.size.width
+                let fill = min(1, max(0, (occupancy ?? 0) / 100))
+                ZStack(alignment: .leading) {
+                    Rectangle().fill(ink.note.opacity(0.16))
+                    Rectangle().fill((occupancy ?? 0) >= 90 ? ink.colors(.critical)[0] : ink.signal)
+                        .frame(width: width * fill)
+                    ForEach(1..<4) { index in
+                        Rectangle().fill(ink.paper).frame(width: 1).offset(x: width * CGFloat(index) / 4)
+                    }
+                }
+            }.frame(height: 4)
+            HStack {
+                Text(sample.map { units($0.context) + " / " + ($0.window > 0 ? units($0.window) : "—") } ?? "—")
+                Spacer()
+                Text("0 · 25 · 50 · 75 · 100").accessibilityHidden(true)
+            }.font(.system(size: 10.5, design: .monospaced)).foregroundStyle(ink.note)
+        }
+        .font(.system(size: 11.5, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
+        .frame(height: 134).padding(.horizontal, 7)
+        .overlay(alignment: .top) { Divider().padding(.horizontal, 7) }
     }
 }

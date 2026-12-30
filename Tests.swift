@@ -211,12 +211,76 @@ struct Checks {
                 cold, timings[iterations / 2 - 1], timings[iterations * 95 / 100 - 1]))
     }
 
+    static func testQuotaSync(_ root: URL) throws {
+        let now = Date(timeIntervalSince1970: 1_798_356_486)
+        let stale = now.addingTimeInterval(-45_000)
+        let old = [
+            300: Quota(used: 100, reset: now.addingTimeInterval(-32_000), at: stale),
+            10080: Quota(used: 37, reset: now.addingTimeInterval(510_000), at: stale),
+        ]
+        let snapshot: JSON = [
+            "limitId": "codex",
+            "primary": ["windowDurationMins": 300, "usedPercent": 0, "resetsAt": 1_798_374_486],
+            "secondary": ["windowDurationMins": 10080, "usedPercent": 0, "resetsAt": 1_798_961_286]
+        ]
+        let other: JSON = ["limitId": "premium", "primary": snapshot["primary"]!]
+        let result: JSON = ["rateLimits": other, "rateLimitsByLimitId": ["codex": snapshot]]
+        let new = CodexLimits.parse(result, at: now)
+        precondition(new.count == 2 && new[300]?.used == 0 && new[10080]?.used == 0)
+        precondition(CodexLimits.parse(["rateLimits": other], at: now).isEmpty)
+        precondition(CodexLimits.parse(["rateLimits": snapshot], at: now) == new)
+        precondition(CodexLimits.parse(result, at: now.addingTimeInterval(18_000)).count == 1)
+        var sync = QuotaSync()
+        precondition(sync.begin(old, now: now, opening: true, manual: false))
+        precondition(!sync.begin(old, now: now, opening: true, manual: true))
+        sync.finish(new, now: now.addingTimeInterval(1))
+        precondition(sync.merged(with: old) == new)
+        precondition(!sync.begin(new, now: now.addingTimeInterval(25), opening: true, manual: false))
+        var recent = new
+        recent[300] = Quota(used: 4, reset: new[300]!.reset, at: now.addingTimeInterval(0.5))
+        precondition(sync.merged(with: recent) == recent)
+        precondition(sync.begin(new, now: now.addingTimeInterval(46), opening: true, manual: false))
+        sync.finish([:], now: now.addingTimeInterval(47))
+        precondition(sync.merged(with: old) == new && sync.needsFallback(new, now: now.addingTimeInterval(48)))
+        precondition(!sync.begin(old, now: now.addingTimeInterval(50), opening: true, manual: false))
+        precondition(sync.begin(old, now: now.addingTimeInterval(50), opening: false, manual: true))
+        sync.finish(new, now: now.addingTimeInterval(51))
+        var expiring = new
+        expiring[300]?.reset = now.addingTimeInterval(52)
+        precondition(sync.begin(expiring, now: now.addingTimeInterval(52), opening: false, manual: false))
+        // Exercise the stdio handshake with a local fixture. Never start Codex in offline tests.
+        let stub = root.appendingPathComponent("quota-stub")
+        func install(_ body: String) throws {
+            try write("#!/bin/sh\n" + body + "\n", to: stub)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: stub.path)
+        }
+        let reply = String(decoding: try JSONSerialization.data(withJSONObject: result), as: UTF8.self)
+        try install("""
+            read init
+            echo '{"id":1,"result":{}}'
+            read ready
+            read query
+            test "$query" = '{"id":2,"method":"account/rateLimits/read"}' || exit 1
+            echo '{"method":"ignore"}'
+            echo '{"id":2,"result":\(reply)}'
+            """)
+        precondition(CodexLimits.read(at: now, binary: stub) == new)
+        try install("echo '{'; exec /bin/sleep 6")
+        let before = Date()
+        precondition(CodexLimits.read(at: now, binary: stub, timeout: 0.1).isEmpty)
+        precondition(Date().timeIntervalSince(before) < 2)
+        try install("exit 1")
+        precondition(CodexLimits.read(at: now, binary: stub).isEmpty)
+        print("PASS quota reset, race, cooldown, fallback, CLI protocol and timeout")
+    }
+
     static func main() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         try testTail(root.appendingPathComponent("stream.jsonl"))
         try testReader(root)
+        try testQuotaSync(root)
         print("PASS offline data tests")
         if CommandLine.arguments.contains("--benchmark") {
             try benchmark(root.appendingPathComponent("benchmark"))
